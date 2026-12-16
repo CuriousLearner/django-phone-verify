@@ -3,7 +3,6 @@ from __future__ import absolute_import
 
 # Third Party Stuff
 import nexmo
-from nexmo.errors import ClientError
 
 # Local
 from .base import BaseBackend
@@ -20,7 +19,8 @@ class NexmoBackend(BaseBackend):
         self._from = options.get("from", None)
 
         self.client = nexmo.Client(key=self._key, secret=self._secret)
-        self.exception_class = ClientError
+        # Base of ClientError and ServerError, so a 5xx is logged like a 4xx.
+        self.exception_class = nexmo.Error
 
     def send_sms(self, number, message):
         self.client.send_message({"from": self._from, "to": number, "text": message})

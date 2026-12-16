@@ -8,7 +8,7 @@ import pytest
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
-from nexmo.errors import ClientError
+from nexmo.errors import ClientError, ServerError
 from twilio.base.exceptions import TwilioRestException
 
 # phone_verify Stuff
@@ -168,6 +168,27 @@ def test_provider_error_is_logged_when_backend_omits_exception_class(mocker):
     assert session_token
     mock_logger.error.assert_called_once()
     assert "provider is down" in mock_logger.error.call_args[0][0]
+
+
+def test_nexmo_server_error_is_logged_not_raised(mocker):
+    """Nexmo reports a 5xx as `ServerError`, which is not a `ClientError`."""
+    settings_dict = {
+        "BACKEND": "phone_verify.backends.nexmo.NexmoBackend",
+        "OPTIONS": {"KEY": "fake", "SECRET": "fake", "FROM": "+14755292729"},
+        "TOKEN_LENGTH": 6,
+        "MESSAGE": "Your code is {security_code}",
+        "APP_NAME": "Phone Verify",
+        "SECURITY_CODE_EXPIRATION_SECONDS": 600,
+        "VERIFY_SECURITY_CODE_ONLY_ONCE": True,
+    }
+    mocker.patch("nexmo.Client.send_message", side_effect=ServerError("503 response from rest.nexmo.com"))
+    with override_settings(PHONE_VERIFICATION=settings_dict):
+        mock_logger = mocker.patch("phone_verify.services.logger")
+        session_token = send_security_code_and_generate_session_token("+13478379634")
+
+    assert session_token
+    mock_logger.error.assert_called_once()
+    assert "503 response" in mock_logger.error.call_args[0][0]
 
 
 class DummyBackend:

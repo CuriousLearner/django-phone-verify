@@ -13,6 +13,7 @@ from django.utils import timezone
 from freezegun import freeze_time
 
 from conftest import backends, sandbox_backends
+from phone_verify.backends.base import BaseBackend
 
 from . import factories as f
 from .test_backends import _get_backend_cls
@@ -135,6 +136,31 @@ def test_phone_verification_with_incorrect_payload(client, backend):
         elif backend_cls in sandbox_backends:
             # Sandbox Backend returns a 200 status code as it does not check the payload information
             assert response.status_code == 200
+
+
+class UnknownStatusBackend(BaseBackend):
+    """A custom backend returning a status that is not a `BaseBackend` constant."""
+
+    def send_sms(self, number, message):
+        pass
+
+    def validate_security_code(self, security_code, phone_number, session_token):
+        return object(), None
+
+
+def test_verify_rejects_unrecognised_status(client, backend):
+    """Anything other than SECURITY_CODE_VALID must fail verification."""
+    backend["BACKEND"] = "tests.test_api.UnknownStatusBackend"
+    with override_settings(PHONE_VERIFICATION=backend):
+        data = {
+            "phone_number": PHONE_NUMBER,
+            "security_code": SECURITY_CODE,
+            "session_token": SESSION_TOKEN,
+        }
+        response = client.json.post(reverse("phone-verify"), data=data)
+
+    assert response.status_code == 400
+    assert response.data["non_field_errors"][0] == "Security code is not valid"
 
 
 def test_check_security_code_expiry(client, backend):
