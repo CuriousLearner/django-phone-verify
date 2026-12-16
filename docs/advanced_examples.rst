@@ -610,8 +610,9 @@ Create Translation Files
 
 Create translation files for your verification message. The message in
 ``PHONE_VERIFICATION['MESSAGE']`` is passed through ``gettext`` only when a
-language is set, either from the ``Accept-Language`` header or by passing
-``language=`` explicitly. With no language set, the message is sent as-is.
+language is set. The ``register`` endpoint always sets one, negotiated from the
+request as described under `Language Code Format`_; direct service calls set one
+only when you pass ``language=``. With no language set, the message is sent as-is.
 
 Even with a language set, the string is translated only if you add it as a
 ``msgid`` in your ``.po`` files. The setting is a plain string with no ``_()``
@@ -711,8 +712,13 @@ The library accepts standard language codes:
 
 - Simple codes: ``en``, ``es``, ``fr``, ``de``, ``ja``, ``zh``
 - Locale-specific: ``en-US``, ``en-GB``, ``zh-Hans`` (Simplified Chinese), ``zh-Hant`` (Traditional Chinese)
-- Comma-separated ``Accept-Language`` headers are ranked by their quality value (``q=``), and the highest priority language is used
-- Entries with an equal or absent ``q`` keep their header order; malformed entries are ignored
+
+The ``register`` endpoint picks the language with Django's ``get_language_from_request()``, the
+same negotiation ``LocaleMiddleware`` uses:
+
+- A valid language cookie wins, then ``Accept-Language`` entries in order of their quality value (``q=``)
+- Only languages listed in ``settings.LANGUAGES`` are used. A regional code such as ``en-US`` resolves to ``en`` when only the generic language is listed
+- Without a usable cookie or header, the language falls back to ``settings.LANGUAGE_CODE``
 
 Fallback Behavior
 ^^^^^^^^^^^^^^^^^
