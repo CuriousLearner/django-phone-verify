@@ -1,6 +1,37 @@
 Release Notes
 -------------
 
+[3.4.0] - 2026-12-18
+^^^^^^^^^^^^^^^^^^^^
+
+Added
+"""""
+- **Django 6.1 and Python 3.15 Support**: Added official support for Django 6.1 and Python 3.15. Python 3.15 requires Django 6.1, the first Django release that supports it.
+- **Verification Service**: Added ``phone_verify.services.verify_security_code(phone_number, security_code, session_token)``, which checks a code through the configured backend and returns its ``(verification, status)`` tuple.
+
+Changed
+"""""""
+- **Python Support**: Dropped support for Python 3.8, 3.9 and 3.10, which have all reached end of life. Minimum Python version is now 3.11.
+- **Django Support**: Dropped support for Django versions older than 5.2, which no longer receive security fixes. The minimum versions are now Django 5.2, Django REST Framework 3.16.0 and ``django-phonenumber-field`` 8.1.0.
+- **SMS Language**: The register endpoint picks the SMS language with Django's ``get_language_from_request()``, which honours the language cookie, ranks ``Accept-Language`` entries by quality value and only returns a language from ``settings.LANGUAGES``. Requests without a usable language get ``LANGUAGE_CODE``.
+- **Backends**: ``BaseBackend.send_bulk_sms()`` now has a default implementation that calls ``send_sms()`` for each number, so custom backends only need to implement ``send_sms()``. The sandbox backends now subclass their production backends.
+- **Packaging**: ``pyproject.toml`` is now the only packaging configuration. ``setup.py`` and ``setup.cfg`` are removed.
+- **Documentation**: Corrected the API endpoint URLs, the integration, sandbox, Celery and OAuth examples, and the descriptions of session tokens, the failed-attempt lockout and the sandbox token.
+- **Development**: Updated the development and test dependencies to their latest releases, repaired the pre-commit hooks and moved CI to Ubuntu 26.04.
+
+Fixed
+"""""
+- **Brute Force Protection**: Parallel verification requests can no longer exceed ``MAX_FAILED_ATTEMPTS``. Each attempt is now counted before the code is compared, in a single conditional database update. The private ``BaseBackend`` methods ``_increment_failed_attempts()`` and ``_has_exceeded_failed_attempts()`` are replaced by ``_consume_attempt()``.
+- **Verification**: The verify endpoint rejects every status other than ``SECURITY_CODE_VALID``, so an unrecognised status from a custom backend no longer passes verification.
+- **Nexmo**: ``NexmoBackend`` catches ``nexmo.Error``, so a 5xx response from Nexmo is logged like a 4xx one instead of turning into a 500 from the register endpoint.
+- **Custom Backends**: ``BaseBackend.exception_class`` defaults to ``Exception``, so a custom backend that does not set it has send failures logged instead of raising ``TypeError``.
+- **Translation Cache**: Arbitrary ``Accept-Language`` values no longer grow the process-wide translation cache.
+
+Removed
+"""""""
+- The ``phone_verify.base`` package. Its ``Response`` class only duplicated Django REST Framework's ``Response``.
+- The ``DEFAULT_MESSAGE`` and ``DEFAULT_APP_NAME`` constants in ``phone_verify.services``. The ``MESSAGE`` and ``APP_NAME`` settings are required, so the defaults were never used.
+
 [3.3.0] - 2025-12-21
 ^^^^^^^^^^^^^^^^^^^^
 

@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 # -- Project information -----------------------------------------------------
 
 project = "Django Phone Verify"
-copyright = "2017-2025, Sanyam Khurana"
+copyright = "2017-2026, Sanyam Khurana"
 author = "Sanyam Khurana"
 
 # The full version, including alpha/beta/rc tags
@@ -27,7 +27,7 @@ try:
     from phone_verify import __version__
     release = __version__
 except ImportError:
-    release = "3.3.0"
+    release = "3.4.0"
 
 # The short X.Y version
 version = ".".join(release.split(".")[:2])
