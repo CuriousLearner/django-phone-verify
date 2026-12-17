@@ -275,6 +275,34 @@ def test_brute_force_protection_reset_on_success(client, mocker, backend):
         assert verification.failed_attempts == 0
 
 
+def test_interleaved_guesses_cannot_exceed_max_failed_attempts(backend):
+    """Request B completes after request A loaded the record but before A's guess was counted.
+
+    That is the window a burst of parallel guesses hits: with one attempt left, only one of
+    the two guesses may be evaluated.
+    """
+    backend["MAX_FAILED_ATTEMPTS"] = 3
+    with override_settings(PHONE_VERIFICATION=backend):
+        request_a, request_b = get_sms_backend(PHONE_NUMBER), get_sms_backend(PHONE_NUMBER)
+        security_code, session_token = request_a.create_security_code_and_session_token(PHONE_NUMBER)
+        wrong_code = "000000" if security_code != "000000" else "111111"
+        SMSVerification.objects.filter(session_token=session_token).update(failed_attempts=2)
+
+        statuses = []
+        bypass_check = type(request_a)._should_bypass_code_check
+
+        def run_request_b_first(self, code):
+            if self is request_a and not statuses:
+                statuses.append(request_b.validate_security_code(wrong_code, PHONE_NUMBER, session_token)[1])
+            return bypass_check(self, code)
+
+        with patch.object(type(request_a), "_should_bypass_code_check", run_request_b_first):
+            statuses.append(request_a.validate_security_code(wrong_code, PHONE_NUMBER, session_token)[1])
+
+        assert statuses == [BaseBackend.SECURITY_CODE_INVALID, BaseBackend.SECURITY_CODE_TOO_MANY_ATTEMPTS]
+        assert SMSVerification.objects.get(session_token=session_token).failed_attempts == 3
+
+
 def test_min_token_length_validation(backend):
     """Test that TOKEN_LENGTH cannot be less than MIN_TOKEN_LENGTH."""
     backend["TOKEN_LENGTH"] = 4

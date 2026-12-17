@@ -113,23 +113,26 @@ class BaseBackend(metaclass=ABCMeta):
         """
         return False
 
-    def _increment_failed_attempts(self, verification):
-        """Atomically increment failed attempts counter."""
-        verification.failed_attempts = models.F('failed_attempts') + 1
-        verification.save(update_fields=['failed_attempts'])
-        verification.refresh_from_db()
+    def _consume_attempt(self, verification):
+        """Count one attempt against MAX_FAILED_ATTEMPTS, returning False once none are left.
+
+        The limit check and the increment are one conditional UPDATE, so parallel requests
+        cannot all pass the check before any of them is counted.
+        """
+        max_failed_attempts = django_settings.PHONE_VERIFICATION.get(
+            "MAX_FAILED_ATTEMPTS", DEFAULT_MAX_FAILED_ATTEMPTS
+        )
+        consumed = SMSVerification.objects.filter(
+            pk=verification.pk, failed_attempts__lt=max_failed_attempts
+        ).update(failed_attempts=models.F("failed_attempts") + 1)
+        if consumed:
+            verification.failed_attempts += 1
+        return bool(consumed)
 
     def _reset_failed_attempts(self, verification):
         """Reset failed attempts counter to 0."""
         verification.failed_attempts = 0
         verification.save(update_fields=['failed_attempts'])
-
-    def _has_exceeded_failed_attempts(self, verification):
-        """Return True if verification has exceeded the failed attempts limit."""
-        max_failed_attempts = django_settings.PHONE_VERIFICATION.get(
-            "MAX_FAILED_ATTEMPTS", DEFAULT_MAX_FAILED_ATTEMPTS
-        )
-        return verification.failed_attempts >= max_failed_attempts
 
     def validate_security_code(self, security_code, phone_number, session_token):
         """
@@ -161,7 +164,7 @@ class BaseBackend(metaclass=ABCMeta):
                 return SMSVerification.objects.none(), self.SECURITY_CODE_VALID
 
             # Even for sandbox, check brute force limit first
-            if self._has_exceeded_failed_attempts(stored_verification):
+            if not self._consume_attempt(stored_verification):
                 return stored_verification, self.SECURITY_CODE_TOO_MANY_ATTEMPTS
 
             self._reset_failed_attempts(stored_verification)
@@ -171,25 +174,22 @@ class BaseBackend(metaclass=ABCMeta):
         if stored_verification is None:
             return stored_verification, self.SESSION_TOKEN_INVALID
 
-        # check if too many failed attempts
-        if self._has_exceeded_failed_attempts(stored_verification):
+        # Count the attempt before comparing anything; a valid code resets the counter below.
+        if not self._consume_attempt(stored_verification):
             return stored_verification, self.SECURITY_CODE_TOO_MANY_ATTEMPTS
 
         # check security_code matches
         if stored_verification.security_code != security_code:
-            self._increment_failed_attempts(stored_verification)
             return stored_verification, self.SECURITY_CODE_INVALID
 
         # check security_code is not expired
         if stored_verification.is_expired:
-            self._increment_failed_attempts(stored_verification)
             return stored_verification, self.SECURITY_CODE_EXPIRED
 
         # check security_code is not verified
         if stored_verification.is_verified and django_settings.PHONE_VERIFICATION.get(
             "VERIFY_SECURITY_CODE_ONLY_ONCE"
         ):
-            self._increment_failed_attempts(stored_verification)
             return stored_verification, self.SECURITY_CODE_VERIFIED
 
         # mark security_code as verified
