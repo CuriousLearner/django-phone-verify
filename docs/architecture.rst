@@ -152,13 +152,14 @@ Step 2: Verify Security Code
    ``SESSION_TOKEN_INVALID``
 4. Backend validates, in order:
 
-   - Has ``failed_attempts`` reached ``MAX_FAILED_ATTEMPTS``? If so the record is locked and
-     returns ``SECURITY_CODE_TOO_MANY_ATTEMPTS`` without looking at the code
-   - Does the code match? A mismatch increments ``failed_attempts``
+   - Is an attempt left? The attempt is counted in ``failed_attempts`` first, by the same
+     conditional ``UPDATE`` that checks ``MAX_FAILED_ATTEMPTS``. If none is left the record is
+     locked and returns ``SECURITY_CODE_TOO_MANY_ATTEMPTS`` without looking at the code
+   - Does the code match?
    - Has it expired (based on ``SECURITY_CODE_EXPIRATION_SECONDS``)?
    - Has it already been used (if ``VERIFY_SECURITY_CODE_ONLY_ONCE`` is True)?
 
-   Expired and already-used outcomes also increment ``failed_attempts``
+   A wrong, expired or already-used code keeps its attempt counted
 5. If valid, marks the record as verified and resets ``failed_attempts`` to ``0``
 6. Returns a ``(verification, status)`` tuple where ``status`` is ``SECURITY_CODE_VALID`` or
    one of the error constants
@@ -266,14 +267,13 @@ Failed Attempt Lockout
 
 Each ``SMSVerification`` row tracks ``failed_attempts``. Once it reaches
 ``MAX_FAILED_ATTEMPTS`` (default ``5``) the record stops accepting codes entirely and returns
-``SECURITY_CODE_TOO_MANY_ATTEMPTS``; the user must request a new code. The counter is
-incremented atomically with an ``F()`` expression, so concurrent failures are all counted, and
-it resets on a successful verification. The limit itself is checked against the value read
-before the code comparison, so a burst of parallel requests can get a few extra guesses in
-before the lock takes effect.
+``SECURITY_CODE_TOO_MANY_ATTEMPTS``; the user must request a new code. Every attempt is counted
+before the code is compared, by a single ``UPDATE`` that only matches while the counter is
+below the limit, so parallel requests cannot get more guesses than the limit allows. A
+successful verification resets the counter.
 
 This caps guesses against a single code. It is per-record, not per-IP or per-endpoint, so it
-does not replace request rate limiting, which also bounds those bursts. See :doc:`security`.
+does not replace request rate limiting. See :doc:`security`.
 
 One-Time Use
 ^^^^^^^^^^^^
