@@ -158,8 +158,8 @@ Requirements
 ------------
 
 - Python 3.11+
-- Django 2.1+
-- Django REST Framework 3.9+ (optional, for API endpoints)
+- Django 5.2+
+- Django REST Framework 3.16+ (optional, for API endpoints)
 - Twilio or Nexmo account (for production SMS)
 
 Getting Help

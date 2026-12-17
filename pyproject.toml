@@ -28,16 +28,6 @@ classifiers = [
     "Environment :: Web Environment",
     "Development Status :: 5 - Production/Stable",
     "Framework :: Django",
-    "Framework :: Django :: 2.1",
-    "Framework :: Django :: 2.2",
-    "Framework :: Django :: 3.0",
-    "Framework :: Django :: 3.1",
-    "Framework :: Django :: 3.2",
-    "Framework :: Django :: 4.0",
-    "Framework :: Django :: 4.1",
-    "Framework :: Django :: 4.2",
-    "Framework :: Django :: 5.0",
-    "Framework :: Django :: 5.1",
     "Framework :: Django :: 5.2",
     "Framework :: Django :: 6.0",
     "Framework :: Django :: 6.1",
@@ -54,12 +44,12 @@ classifiers = [
     "Topic :: Internet :: WWW/HTTP :: Dynamic Content",
 ]
 dependencies = [
-    "django>=2.1.5",
-    "djangorestframework>=3.9.0",
+    "django>=5.2",
+    "djangorestframework>=3.16.0",
     "PyJWT>=2.6.0",
     "python-dotenv>=0.21.1",
     "phonenumberslite>=9.0.1",
-    "django-phonenumber-field>=2.1.0",
+    "django-phonenumber-field>=8.1.0",
 ]
 
 [project.optional-dependencies]

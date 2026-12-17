@@ -49,8 +49,8 @@ Installation & Configuration
 **Q: What's the minimum Django/Python version?**
 
 - Python 3.11+ (Python 3.10 and below are EOL)
-- Django 2.1+
-- Django REST Framework 3.9+ (if using the API viewsets)
+- Django 5.2+
+- Django REST Framework 3.16+ (if using the API viewsets)
 
 **Q: Where should I store my Twilio/Nexmo credentials?**
 
