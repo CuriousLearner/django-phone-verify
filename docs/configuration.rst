@@ -373,10 +373,12 @@ Each sandbox backend subclasses its production counterpart and overrides exactly
 - ``_should_bypass_code_check()`` returns True when the submitted code equals the
   ``SANDBOX_TOKEN``, which skips the database code comparison
 
-Everything else in ``validate_security_code()`` still runs, including the
-``MAX_FAILED_ATTEMPTS`` lockout: a locked record returns
-``SECURITY_CODE_TOO_MANY_ATTEMPTS`` even for the sandbox token. Sending is inherited
-unchanged, so the provider client is still exercised.
+For the sandbox token, ``validate_security_code()`` still applies the ``MAX_FAILED_ATTEMPTS``
+lockout when a matching record exists: a locked record returns
+``SECURITY_CODE_TOO_MANY_ATTEMPTS`` even for the sandbox token. Expiry, one-time use and the
+session token match are skipped, so the token is accepted for any phone number and session
+token. Any other code is validated in full. Sending is inherited unchanged, so the provider
+client is still exercised.
 
 Environment-Based Configuration
 -------------------------------
@@ -474,18 +476,21 @@ If you need to support multiple SMS providers (e.g., Twilio as primary, Nexmo as
 .. code-block:: python
 
     # myapp/backends.py
+    import logging
+
     from phone_verify.backends.base import BaseBackend
     from phone_verify.backends.twilio import TwilioBackend
     from phone_verify.backends.nexmo import NexmoBackend
+
+    logger = logging.getLogger(__name__)
 
     class FallbackBackend(BaseBackend):
         def __init__(self, **options):
             super().__init__(**options)
             self.primary = TwilioBackend(**options.get("primary", {}))
             self.fallback = NexmoBackend(**options.get("fallback", {}))
-            # Both providers failing re-raises the fallback's own error, which can
-            # be either provider type, so keep the broad base default here.
-            self.exception_class = Exception
+            # Only the fallback's error can escape send_sms below.
+            self.exception_class = self.fallback.exception_class
 
         def send_sms(self, number, message):
             try:

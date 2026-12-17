@@ -53,7 +53,6 @@ Step 3: Implement the Backend Class
 .. code-block:: python
 
     import nexmo
-    from nexmo.errors import ClientError
     from phone_verify.backends.base import BaseBackend
 
     class NexmoBackend(BaseBackend):
@@ -64,8 +63,8 @@ Step 3: Implement the Backend Class
             self._secret = options.get("secret")
             self._from = options.get("from")
             self.client = nexmo.Client(key=self._key, secret=self._secret)
-            # Errors of this type raised while sending are logged and swallowed.
-            self.exception_class = ClientError
+            # Logged and swallowed when sending. nexmo.Error covers 4xx and 5xx responses.
+            self.exception_class = nexmo.Error
 
         def send_sms(self, number, message):
             self.client.send_message({
@@ -128,22 +127,23 @@ shipped ``TwilioSandboxBackend`` and ``NexmoSandboxBackend`` use.
             return self._token
 
         def _should_bypass_code_check(self, security_code):
-            """Accept the sandbox token without a database code comparison."""
+            """Accept the sandbox token; only the failed-attempt lockout still applies."""
             return security_code == self._token
 
 Because it subclasses ``NexmoBackend``, the sandbox inherits ``send_sms``,
 ``generate_message`` and ``exception_class`` unchanged. Nothing else needs restating.
 
 .. warning::
-   Do not override ``validate_security_code()`` wholesale to return
-   ``SECURITY_CODE_VALID`` unconditionally. That method is where expiry, one-time use and
-   the ``MAX_FAILED_ATTEMPTS`` brute-force lockout are enforced, so replacing it silently
-   disables all three. It also accepts *any* code from *any* session token, not just the
-   sandbox token, so the sandbox stops exercising the real flow.
+   Never enable a sandbox backend in production. For the sandbox token,
+   ``validate_security_code()`` checks only the ``MAX_FAILED_ATTEMPTS`` lockout, and only
+   when a record matches the phone number and session token. Expiry, one-time use and the
+   session token match are all skipped, so the token is accepted for any phone number and
+   any session token.
 
-   ``_should_bypass_code_check()`` exists precisely to avoid this: it skips only the code
-   comparison, and ``validate_security_code()`` still applies the failed-attempts limit
-   before honouring the bypass.
+   Even so, prefer ``_should_bypass_code_check()`` over overriding
+   ``validate_security_code()`` wholesale to return ``SECURITY_CODE_VALID``. That override
+   accepts *any* code, not just the sandbox token, and drops the lockout as well, so the
+   sandbox stops exercising the real flow.
 
 Step 2: Configure Django to Use the Sandbox Backend
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

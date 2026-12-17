@@ -176,9 +176,9 @@ your production backend and override the two sandbox hooks:
         def _should_bypass_code_check(self, security_code):
             return security_code == self._token
 
-Then use this backend in development/testing environments. Do not override
-``validate_security_code()`` instead: it enforces expiry, one-time use and the brute-force
-lockout. See :doc:`customization`.
+Use it in development and testing only: for the sandbox token it skips expiry, one-time use
+and the session token match. Do not override ``validate_security_code()`` instead, which would
+accept any code and drop the brute-force lockout too. See :doc:`customization`.
 
 **Q: Can I use this for 2FA (two-factor authentication)?**
 
@@ -226,8 +226,8 @@ See the "SMS Sending Problems" section in :doc:`troubleshooting`.
 Common causes:
 
 1. **Locked out**: After ``MAX_FAILED_ATTEMPTS`` (default ``5``) failures the record is locked
-   and returns ``SECURITY_CODE_TOO_MANY_ATTEMPTS`` even for the correct code. The counter only
-   clears on a successful verification, so the user must request a new code
+   and returns ``SECURITY_CODE_TOO_MANY_ATTEMPTS`` even for the correct code. A locked record
+   stays locked, so the user must request a new code
 2. **Code expired**: Check ``SECURITY_CODE_EXPIRATION_SECONDS`` setting
 3. **Session token mismatch**: Ensure you're using the same ``session_token`` from registration
 4. **Already verified**: If ``VERIFY_SECURITY_CODE_ONLY_ONCE`` is True, codes can only be used once

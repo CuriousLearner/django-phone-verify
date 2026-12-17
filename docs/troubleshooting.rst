@@ -215,8 +215,8 @@ several times will see this even once they finally type the right code.
 
 **Solution:**
 
-- This is the built-in brute-force protection working as intended. The lock clears only on a
-  successful verification, so the user has to request a new code, which replaces the row
+- This is the built-in brute-force protection working as intended. A locked record stays
+  locked, so the user has to request a new code, which replaces the row
 - Surface a "resend code" action as soon as this error appears
 - Raise ``MAX_FAILED_ATTEMPTS`` only if you have a concrete usability reason; it is the only
   guard against guessing a single code
@@ -398,7 +398,8 @@ Slow API Responses
           service = PhoneVerificationService(phone_number)
           service.send_verification(phone_number, security_code)
 
-2. **Database queries** - The shipped migrations create only one index: the unique constraint
+2. **Database queries** - Apart from the primary key, the shipped migrations create only one
+   index: the unique constraint
    on ``(security_code, phone_number, session_token)``. That leading column is the security
    code, so the constraint cannot serve the hot-path lookup on ``(phone_number,
    session_token)``, and the ``created_at`` column used by cleanup has no index at all. If the

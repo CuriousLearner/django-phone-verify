@@ -66,7 +66,7 @@ When using django-phone-verify in production, we recommend:
 
 6. **One-Time Codes**: Consider enabling `VERIFY_SECURITY_CODE_ONLY_ONCE: True` for high-security applications
 
-7. **Sandbox Backends**: If you write your own sandbox backend, override `_should_bypass_code_check()`, not `validate_security_code()`. The latter is where expiry, one-time use and the failed-attempt lockout are enforced
+7. **Sandbox Backends**: Never enable a sandbox backend in production: for the sandbox token it skips expiry, one-time use and the session token match. If you write your own, override `_should_bypass_code_check()`, not `validate_security_code()`, so the failed-attempt lockout still applies
 
 8. **Input Validation**: Validate phone numbers on the client side before sending to prevent malformed requests
 

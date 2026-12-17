@@ -121,6 +121,8 @@ between the two requests.
 
 .. code-block:: python
 
+    from urllib.parse import urlencode
+
     from django.contrib import messages
     from django.contrib.auth import get_user_model
     from django.shortcuts import redirect, render
@@ -142,7 +144,8 @@ between the two requests.
                 session_token = send_security_code_and_generate_session_token(phone)
                 # Keep the token server-side so the verify step can reuse it.
                 request.session['phone_verify_session_token'] = session_token
-                return redirect(f'/verify/?phone_number={phone}')
+                # Encode the number: an unencoded '+' arrives as a space.
+                return redirect('/verify/?' + urlencode({'phone_number': phone}))
         else:
             form = PhoneRequestForm()
         return render(request, 'request_code.html', {'form': form})

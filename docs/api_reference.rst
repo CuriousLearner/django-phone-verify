@@ -57,7 +57,8 @@ PhoneVerificationService
    :param str phone_number: The phone number to send the code to
    :param language: Optional language code for the SMS message, forwarded to
                     ``PhoneVerificationService``. The DRF ``register`` endpoint fills this in
-                    from the request's ``Accept-Language`` header
+                    with Django's ``get_language_from_request()``, so it is always one of
+                    ``settings.LANGUAGES`` or ``settings.LANGUAGE_CODE``
    :type language: str or None
    :return: The generated session token
    :rtype: str

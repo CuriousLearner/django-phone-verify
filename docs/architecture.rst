@@ -104,8 +104,9 @@ Step 1: Request Verification Code
    created holding the code and token. The record is written **before** the SMS goes out, so a
    provider failure still leaves a usable record
 5. ``PhoneVerificationService.send_verification()`` formats the message and hands it to the
-   backend's ``send_sms()``. Errors matching the backend's ``exception_class`` are logged and
-   swallowed, so a provider outage does not surface as a 500
+   backend's ``send_sms()``. Errors matching the backend's ``exception_class`` (the provider's
+   API errors, for the built-in backends) are logged and swallowed, so the caller still gets a
+   session token. Anything else, such as a network failure, propagates
 6. Returns ``session_token`` to the caller
 7. User receives SMS with security code on their phone
 
@@ -266,11 +267,13 @@ Failed Attempt Lockout
 Each ``SMSVerification`` row tracks ``failed_attempts``. Once it reaches
 ``MAX_FAILED_ATTEMPTS`` (default ``5``) the record stops accepting codes entirely and returns
 ``SECURITY_CODE_TOO_MANY_ATTEMPTS``; the user must request a new code. The counter is
-incremented atomically with an ``F()`` expression, so concurrent guesses cannot race past the
-limit, and it resets on a successful verification.
+incremented atomically with an ``F()`` expression, so concurrent failures are all counted, and
+it resets on a successful verification. The limit itself is checked against the value read
+before the code comparison, so a burst of parallel requests can get a few extra guesses in
+before the lock takes effect.
 
 This caps guesses against a single code. It is per-record, not per-IP or per-endpoint, so it
-does not replace request rate limiting. See :doc:`security`.
+does not replace request rate limiting, which also bounds those bursts. See :doc:`security`.
 
 One-Time Use
 ^^^^^^^^^^^^
@@ -333,9 +336,10 @@ You can extend ``django-phone-verify`` at multiple levels:
 2. **Custom Viewsets**: Extend ``VerificationViewSet`` for custom API logic
 3. **Custom Services**: Wrap ``PhoneVerificationService`` for custom flows
 4. **Custom Messages**: Override ``generate_message()`` for dynamic messages
-5. **Sandbox Bypass**: Override ``_should_bypass_code_check()`` to accept a fixed test code
-   while keeping expiry, one-time use and the failed-attempt lockout intact. Prefer this over
-   replacing ``validate_security_code()``, which is where all three are enforced
+5. **Sandbox Bypass**: Override ``_should_bypass_code_check()`` to accept a fixed test code.
+   The failed-attempt lockout still applies to it; expiry, one-time use and the session token
+   match do not, so keep sandbox backends out of production. Prefer this over replacing
+   ``validate_security_code()``, which would accept any code and drop the lockout too
 
 See :doc:`customization` and :doc:`advanced_examples` for detailed examples.
 

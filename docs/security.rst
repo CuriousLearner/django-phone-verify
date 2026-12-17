@@ -17,13 +17,14 @@ How It Works
 Every ``SMSVerification`` row carries a ``failed_attempts`` counter:
 
 - Any wrong, expired or already-verified code increments it, atomically via an ``F()``
-  expression so concurrent guesses cannot race past the limit
+  expression, so concurrent failures are all counted
 - Once it reaches ``MAX_FAILED_ATTEMPTS`` (default ``5``), ``validate_security_code()``
   short-circuits and returns ``SECURITY_CODE_TOO_MANY_ATTEMPTS`` before even comparing the
   code. The record is dead; the user must request a new one
 - A successful verification resets the counter to ``0``
-- Sandbox backends are subject to the same check: the token bypass is only honoured after the
-  limit has been tested
+- Sandbox backends are subject to the same check when a matching record exists. For the
+  sandbox token they skip everything else, including expiry, one-time use and the session
+  token match, so never enable one in production
 
 .. code-block:: python
 
@@ -44,6 +45,9 @@ The lockout is scoped to a single verification record. It does nothing about:
   a billable SMS
 - An attacker spreading guesses across many phone numbers
 - Phone number enumeration
+- A burst of parallel guesses against one record. The limit is checked against the counter as
+  read before the code comparison, so requests that arrive together can all be evaluated before
+  any of them increments it
 
 Those need request rate limiting, which is your responsibility. Configure both.
 
