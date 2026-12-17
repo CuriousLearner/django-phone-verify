@@ -8,7 +8,7 @@ import pytest
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
-from nexmo.errors import ClientError
+from nexmo.errors import ClientError, ServerError
 from twilio.base.exceptions import TwilioRestException
 
 # phone_verify Stuff
@@ -138,6 +138,57 @@ def test_deprecation_warning_for_old_expiration_setting(backend):
             assert len(w) == 1
             assert issubclass(w[0].category, DeprecationWarning)
             assert "SECURITY_CODE_EXPIRATION_TIME is deprecated" in str(w[0].message)
+
+
+class BackendWithoutExceptionClass(BaseBackend):
+    """A custom backend shaped like the ones in docs/customization.rst.
+
+    It never sets `exception_class`, so it relies on the BaseBackend default.
+    """
+
+    def send_sms(self, number, message):
+        raise RuntimeError("provider is down")
+
+
+def test_provider_error_is_logged_when_backend_omits_exception_class(mocker):
+    """A backend that never sets `exception_class` must still log, not raise TypeError."""
+    settings_dict = {
+        "BACKEND": "tests.test_services.BackendWithoutExceptionClass",
+        "OPTIONS": {},
+        "TOKEN_LENGTH": 6,
+        "MESSAGE": "Your code is {security_code}",
+        "APP_NAME": "Phone Verify",
+        "SECURITY_CODE_EXPIRATION_SECONDS": 600,
+        "VERIFY_SECURITY_CODE_ONLY_ONCE": True,
+    }
+    with override_settings(PHONE_VERIFICATION=settings_dict):
+        mock_logger = mocker.patch("phone_verify.services.logger")
+        session_token = send_security_code_and_generate_session_token("+13478379634")
+
+    assert session_token
+    mock_logger.error.assert_called_once()
+    assert "provider is down" in mock_logger.error.call_args[0][0]
+
+
+def test_nexmo_server_error_is_logged_not_raised(mocker):
+    """Nexmo reports a 5xx as `ServerError`, which is not a `ClientError`."""
+    settings_dict = {
+        "BACKEND": "phone_verify.backends.nexmo.NexmoBackend",
+        "OPTIONS": {"KEY": "fake", "SECRET": "fake", "FROM": "+14755292729"},
+        "TOKEN_LENGTH": 6,
+        "MESSAGE": "Your code is {security_code}",
+        "APP_NAME": "Phone Verify",
+        "SECURITY_CODE_EXPIRATION_SECONDS": 600,
+        "VERIFY_SECURITY_CODE_ONLY_ONCE": True,
+    }
+    mocker.patch("nexmo.Client.send_message", side_effect=ServerError("503 response from rest.nexmo.com"))
+    with override_settings(PHONE_VERIFICATION=settings_dict):
+        mock_logger = mocker.patch("phone_verify.services.logger")
+        session_token = send_security_code_and_generate_session_token("+13478379634")
+
+    assert session_token
+    mock_logger.error.assert_called_once()
+    assert "503 response" in mock_logger.error.call_args[0][0]
 
 
 class DummyBackend:

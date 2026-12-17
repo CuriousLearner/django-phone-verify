@@ -40,17 +40,15 @@ class SMSVerificationSerializer(serializers.Serializer):
             session_token=session_token,
         )
 
-        if verification is None:
-            raise serializers.ValidationError(_("Security code is not valid"))
-        elif token_validatation == backend.SESSION_TOKEN_INVALID:
-            raise serializers.ValidationError(_("Session Token mis-match"))
-        elif token_validatation == backend.SECURITY_CODE_INVALID:
-            raise serializers.ValidationError(_("Security code is not valid"))
-        elif token_validatation == backend.SECURITY_CODE_EXPIRED:
+        if token_validatation == backend.SECURITY_CODE_EXPIRED:
             raise serializers.ValidationError(_("Security code has expired"))
         elif token_validatation == backend.SECURITY_CODE_VERIFIED:
             raise serializers.ValidationError(_("Security code is already verified"))
         elif token_validatation == backend.SECURITY_CODE_TOO_MANY_ATTEMPTS:
             raise serializers.ValidationError(_("Too many failed verification attempts. Please request a new code."))
+        elif verification is None or token_validatation != backend.SECURITY_CODE_VALID:
+            # Covers SESSION_TOKEN_INVALID, SECURITY_CODE_INVALID and any unknown status, without
+            # naming which of phone_number, session_token or security_code was rejected.
+            raise serializers.ValidationError(_("Security code is not valid"))
 
         return attrs
