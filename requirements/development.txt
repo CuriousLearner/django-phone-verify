@@ -4,7 +4,7 @@
 # Core Stuff
 # -------------------------------------
 Django==6.0.7
-djangorestframework==3.16.1
+djangorestframework==3.18.2
 
 # Code quality
 #--------------------------------------
