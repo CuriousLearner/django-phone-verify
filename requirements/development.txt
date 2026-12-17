@@ -3,7 +3,7 @@
 
 # Core Stuff
 # -------------------------------------
-Django==6.0.7
+Django==6.0.11
 djangorestframework==3.16.1
 
 # Code quality
