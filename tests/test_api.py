@@ -294,3 +294,36 @@ def test_phone_registration_with_accept_language_header(client, mocker, backend)
             security_code=sms_verification.security_code
         )
         mock_backend_send_sms.assert_called_with("+13478379634", actual_message)
+
+
+@pytest.mark.parametrize(
+    "accept_language, expected_language",
+    [
+        # Highest quality value wins, regardless of position in the header.
+        ("de;q=0.5,en;q=0.9", "en"),
+        # Equal or absent quality values keep the order of the header.
+        ("fr,de", "fr"),
+        ("es", "es"),
+        # Anything outside settings.LANGUAGES falls back to LANGUAGE_CODE ("en-us", served
+        # as "en"), so arbitrary header values never reach translation.override().
+        ("en-US", "en"),
+        ("zz-unknown", "en"),
+        ("de;q=high", "en"),
+        ("", "en"),
+    ],
+)
+def test_register_negotiates_language_from_accept_language_header(
+    client, mocker, accept_language, expected_language
+):
+    mock_send = mocker.patch(
+        "phone_verify.api.send_security_code_and_generate_session_token",
+        return_value=SESSION_TOKEN,
+    )
+    url = reverse("phone-register")
+
+    response = client.post(
+        url, {"phone_number": PHONE_NUMBER}, HTTP_ACCEPT_LANGUAGE=accept_language
+    )
+
+    assert response.status_code == 200
+    assert mock_send.call_args.kwargs["language"] == expected_language

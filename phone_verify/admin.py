@@ -32,7 +32,10 @@ class SMSVerificationAdmin(admin.ModelAdmin):
         "modified_at",
     )
 
-    @admin.display(description="Is Valid", boolean=True)
     def is_valid(self, obj):
         """Display whether the security code is still valid (not expired)."""
         return not obj.is_expired
+
+    # Plain attributes rather than @admin.display, which needs Django 3.2+.
+    is_valid.short_description = "Is Valid"
+    is_valid.boolean = True

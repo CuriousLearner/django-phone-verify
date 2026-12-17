@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 # Third Party Stuff
+from django.utils.translation import get_language_from_request
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny
@@ -21,17 +22,11 @@ class VerificationViewSet(viewsets.GenericViewSet):
         serializer = PhoneSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        # Extract language from Accept-Language header
-        # Format: "en-US,en;q=0.9,es;q=0.8" -> take first language "en-US"
-        accept_language = request.META.get('HTTP_ACCEPT_LANGUAGE', '')
-        language = None
-        if accept_language:
-            # Take first language, strip quality params (e.g., "en-US;q=0.9" -> "en-US")
-            language = accept_language.split(',')[0].split(';')[0].strip() or None
-
         session_token = send_security_code_and_generate_session_token(
             str(serializer.validated_data["phone_number"]),
-            language=language
+            # LocaleMiddleware's negotiation, which only returns settings.LANGUAGES or LANGUAGE_CODE.
+            # translation.override() caches every code it is given for the life of the process.
+            language=get_language_from_request(request),
         )
         return Response({"session_token": session_token})
 
