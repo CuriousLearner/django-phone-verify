@@ -9,7 +9,7 @@ Prerequisites
 
 Before you begin, make sure you have:
 
-- **Python 3.8+** installed
+- **Python 3.11+** installed
 - **Django 2.1+** in your project
 - **Django REST Framework 3.9+** (if using the API viewsets)
 - An account with **Twilio** or **Nexmo/Vonage** (for sending SMS in production)

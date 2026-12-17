@@ -157,7 +157,7 @@ Features at a Glance
 Requirements
 ------------
 
-- Python 3.8+
+- Python 3.11+
 - Django 2.1+
 - Django REST Framework 3.9+ (optional, for API endpoints)
 - Twilio or Nexmo account (for production SMS)
