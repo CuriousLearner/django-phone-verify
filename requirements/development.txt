@@ -3,9 +3,9 @@
 
 # Core Stuff
 # -------------------------------------
-Django==6.0.7
-djangorestframework==3.16.1
+Django==6.1.4
+djangorestframework==3.18.3
 
 # Code quality
 #--------------------------------------
-pre-commit==4.3.0
+pre-commit==4.7.0

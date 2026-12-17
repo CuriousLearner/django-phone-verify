@@ -8,4 +8,4 @@ django-dynamic-fixture==4.0.1
 pytest-mock==3.14.1
 freezegun==1.5.5
 tox==4.25.0
-ruff==0.14.6
+ruff==0.17.8
