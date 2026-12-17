@@ -237,7 +237,7 @@ Full documentation is available at `https://django-phone-verify.readthedocs.io/ 
 Compatibility
 -------------
 
-- Python 3.8+ (Python 3.7 and below are EOL)
+- Python 3.11+ (Python 3.10 and below are EOL)
 - Django 2.1+
 - Django REST Framework 3.9+
 
