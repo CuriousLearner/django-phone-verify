@@ -259,6 +259,25 @@ NexmoBackend
           ...
       }
 
+ConsoleBackend
+^^^^^^^^^^^^^^
+
+.. py:class:: phone_verify.backends.console.ConsoleBackend(**options)
+
+   Prints each SMS to standard output instead of sending it. Security codes are
+   generated and validated as usual, so the full flow works without an SMS provider.
+   Use it for local development only.
+
+   **Example Configuration:**
+
+   .. code-block:: python
+
+      PHONE_VERIFICATION = {
+          "BACKEND": "phone_verify.backends.console.ConsoleBackend",
+          "OPTIONS": {},
+          ...
+      }
+
 Models
 ------
 

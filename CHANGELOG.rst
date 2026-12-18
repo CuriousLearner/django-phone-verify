@@ -1,6 +1,13 @@
 Release Notes
 -------------
 
+[Unreleased]
+^^^^^^^^^^^^
+
+Added
+"""""
+- **Console Backend**: Added ``phone_verify.backends.console.ConsoleBackend``, which prints each SMS to standard output instead of sending it, for local development without an SMS provider.
+
 [3.4.0] - 2026-12-18
 ^^^^^^^^^^^^^^^^^^^^
 
