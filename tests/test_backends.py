@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 import pytest
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
@@ -6,7 +8,10 @@ from django.urls import reverse
 from django.utils.module_loading import import_string
 
 from conftest import sandbox_backends
+from phone_verify.backends import get_sms_backend
 from phone_verify.backends.base import BaseBackend
+from phone_verify.models import SMSVerification
+from phone_verify.services import PhoneVerificationService
 
 PHONE_NUMBER = "+13478379634"
 SECURITY_CODE = "123456"
@@ -113,11 +118,28 @@ def test_send_bulk_sms(client, mocker, backend):
         assert mock_send_sms.call_count == 3
         mock_send_sms.assert_has_calls(
             [
-                mocker.call(number=numbers[0], message=message),
-                mocker.call(number=numbers[1], message=message),
-                mocker.call(number=numbers[2], message=message),
+                mocker.call(numbers[0], message),
+                mocker.call(numbers[1], message),
+                mocker.call(numbers[2], message),
             ]
         )
+
+
+def test_send_bulk_sms_with_renamed_send_sms_params():
+    """The inherited default must work for backends that rename `send_sms` params."""
+
+    class RenamedParamsBackend(BaseBackend):
+        def __init__(self):
+            self.sent = []
+
+        def send_sms(self, phone_number, body):
+            self.sent.append((phone_number, body))
+
+    numbers = ["+13478379634", "+13478379633"]
+    cls_obj = RenamedParamsBackend()
+    cls_obj.send_bulk_sms(numbers, "Fake message")
+
+    assert cls_obj.sent == [(numbers[0], "Fake message"), (numbers[1], "Fake message")]
 
 
 class TestBaseBackend(BaseBackend):
@@ -135,3 +157,158 @@ def test_base_backend_abstract_methods(mocker):
             # This might fail in case, we have methods having different
             # number of arguments
             getattr(cls_obj, method)(mocker.Mock(), mocker.Mock())
+
+
+@pytest.mark.parametrize("backend_path, provider", [
+    ("phone_verify.backends.twilio.SMSBackend", "Twilio"),
+    ("phone_verify.backends.nexmo.SMSBackend", "Nexmo"),
+])
+def test_missing_sms_provider_dependency_raises_runtime_error(backend_path, provider):
+    with override_settings(PHONE_VERIFICATION={
+        "BACKEND": backend_path,
+        "OPTIONS": {}
+    }):
+        with patch("phone_verify.backends.import_string", side_effect=ImportError("No module named")):
+            with pytest.raises(RuntimeError) as exc_info:
+                get_sms_backend("+1234567890")
+            assert str(exc_info.value) == (
+                f"{provider} backend is not installed. "
+                f"Please install '{provider.lower()}' to use this provider."
+            )
+
+
+def test_custom_backend_import_error(monkeypatch):
+    settings.PHONE_VERIFICATION = {
+        "BACKEND": "myproject.fake.CustomBackend",
+        "OPTIONS": {}
+    }
+
+    # Ensure import_string fails
+    monkeypatch.setattr(
+        "phone_verify.backends.import_string",
+        lambda path: (_ for _ in ()
+    ).throw(ImportError("Mocked ImportError")))
+
+    with pytest.raises(RuntimeError) as excinfo:
+        get_sms_backend("+1234567890")
+
+    assert "Failed to import the specified backend" in str(excinfo.value)
+    assert "myproject.fake.CustomBackend" in str(excinfo.value)
+
+
+def test_brute_force_protection_max_attempts(client, mocker, backend):
+    """Test that verification is blocked after MAX_FAILED_ATTEMPTS."""
+    with override_settings(PHONE_VERIFICATION=backend):
+        settings.PHONE_VERIFICATION["MAX_FAILED_ATTEMPTS"] = 3
+        mocker.patch(f"{backend['BACKEND']}.send_sms")
+
+        # Register phone number
+        url = reverse("phone-register")
+        response = client.post(url, {"phone_number": PHONE_NUMBER})
+        assert response.status_code == 200
+        session_token = response.data["session_token"]
+
+        # Get the actual security code from database
+        verification = SMSVerification.objects.get(session_token=session_token)
+        correct_code = verification.security_code
+
+        # Make 3 failed attempts with wrong codes
+        verify_url = reverse("phone-verify")
+        for i in range(3):
+            response = client.post(verify_url, {
+                "phone_number": PHONE_NUMBER,
+                "security_code": "wrong" + str(i),
+                "session_token": session_token
+            })
+            # Should return error for wrong code
+            assert response.status_code == 400
+
+        # Refresh from database to check failed_attempts
+        verification.refresh_from_db()
+        assert verification.failed_attempts == 3
+
+        # Next attempt with correct code should be blocked
+        response = client.post(verify_url, {
+            "phone_number": PHONE_NUMBER,
+            "security_code": correct_code,
+            "session_token": session_token
+        })
+        assert response.status_code == 400
+        assert "Too many failed verification attempts" in str(response.data)
+
+
+def test_brute_force_protection_reset_on_success(client, mocker, backend):
+    """Test that failed_attempts resets to 0 on successful verification."""
+    with override_settings(PHONE_VERIFICATION=backend):
+        settings.PHONE_VERIFICATION["MAX_FAILED_ATTEMPTS"] = 5
+        mocker.patch(f"{backend['BACKEND']}.send_sms")
+
+        # Register phone number
+        url = reverse("phone-register")
+        response = client.post(url, {"phone_number": PHONE_NUMBER})
+        session_token = response.data["session_token"]
+
+        verification = SMSVerification.objects.get(session_token=session_token)
+        correct_code = verification.security_code
+
+        # Make 2 failed attempts
+        verify_url = reverse("phone-verify")
+        for i in range(2):
+            client.post(verify_url, {
+                "phone_number": PHONE_NUMBER,
+                "security_code": "wrong" + str(i),
+                "session_token": session_token
+            })
+
+        verification.refresh_from_db()
+        assert verification.failed_attempts == 2
+
+        # Successful verification should reset failed_attempts
+        response = client.post(verify_url, {
+            "phone_number": PHONE_NUMBER,
+            "security_code": correct_code,
+            "session_token": session_token
+        })
+        assert response.status_code == 200
+
+        verification.refresh_from_db()
+        assert verification.failed_attempts == 0
+
+
+def test_interleaved_guesses_cannot_exceed_max_failed_attempts(backend):
+    """Request B completes after request A loaded the record but before A's guess was counted.
+
+    That is the window a burst of parallel guesses hits: with one attempt left, only one of
+    the two guesses may be evaluated.
+    """
+    backend["MAX_FAILED_ATTEMPTS"] = 3
+    with override_settings(PHONE_VERIFICATION=backend):
+        request_a, request_b = get_sms_backend(PHONE_NUMBER), get_sms_backend(PHONE_NUMBER)
+        security_code, session_token = request_a.create_security_code_and_session_token(PHONE_NUMBER)
+        wrong_code = "000000" if security_code != "000000" else "111111"
+        SMSVerification.objects.filter(session_token=session_token).update(failed_attempts=2)
+
+        statuses = []
+        bypass_check = type(request_a)._should_bypass_code_check
+
+        def run_request_b_first(self, code):
+            if self is request_a and not statuses:
+                statuses.append(request_b.validate_security_code(wrong_code, PHONE_NUMBER, session_token)[1])
+            return bypass_check(self, code)
+
+        with patch.object(type(request_a), "_should_bypass_code_check", run_request_b_first):
+            statuses.append(request_a.validate_security_code(wrong_code, PHONE_NUMBER, session_token)[1])
+
+        assert statuses == [BaseBackend.SECURITY_CODE_INVALID, BaseBackend.SECURITY_CODE_TOO_MANY_ATTEMPTS]
+        assert SMSVerification.objects.get(session_token=session_token).failed_attempts == 3
+
+
+def test_min_token_length_validation(backend):
+    """Test that TOKEN_LENGTH cannot be less than MIN_TOKEN_LENGTH."""
+    backend["TOKEN_LENGTH"] = 4
+    backend["MIN_TOKEN_LENGTH"] = 6
+
+    with override_settings(PHONE_VERIFICATION=backend):
+        with pytest.raises(ImproperlyConfigured) as exc:
+            PhoneVerificationService(phone_number=PHONE_NUMBER)
+        assert "TOKEN_LENGTH (4) cannot be less than MIN_TOKEN_LENGTH (6)" in str(exc.value)

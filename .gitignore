@@ -100,5 +100,11 @@ venv.bak/
 # mkdocs documentation
 /site
 
-# mypy
-.mypy_cache/
+# OSX specific
+.DS_Store
+
+# Editor specific
+.vscode/
+
+# rST docs
+_build/

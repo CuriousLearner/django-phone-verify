@@ -1,8 +1,10 @@
 DJANGO_SETTINGS = {
-    "SECRET_KEY": "change-me-later",
+    # PyJWT warns when an HMAC key is shorter than 32 bytes.
+    "SECRET_KEY": "test-only-secret-key-that-is-at-least-32-bytes",
     "DATABASES": {"default": {"ENGINE": "django.db.backends.sqlite3"}},
     "ROOT_URLCONF": "phone_verify.urls",
     "INSTALLED_APPS": [
+        "django.contrib.admin",
         "django.contrib.auth",
         "django.contrib.contenttypes",
         "phone_verify",
@@ -19,7 +21,7 @@ DJANGO_SETTINGS = {
         "TOKEN_LENGTH": 6,
         "MESSAGE": "Welcome to {app}! Please use security code {security_code} to proceed.",
         "APP_NAME": "Phone Verify",
-        "SECURITY_CODE_EXPIRATION_TIME": 1,  # In seconds only
+        "SECURITY_CODE_EXPIRATION_SECONDS": 1,
         "VERIFY_SECURITY_CODE_ONLY_ONCE": False,
     },
 }

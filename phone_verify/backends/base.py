@@ -6,12 +6,14 @@ from abc import ABCMeta, abstractmethod
 # Third Party Stuff
 import jwt
 from django.conf import settings as django_settings
-from django.utils import timezone
+from django.db import models
 from django.utils.crypto import get_random_string
 
+from ..constants import (
+    DEFAULT_MAX_FAILED_ATTEMPTS,
+    DEFAULT_TOKEN_LENGTH,
+)
 from ..models import SMSVerification
-
-DEFAULT_TOKEN_LENGTH = 6
 
 
 class BaseBackend(metaclass=ABCMeta):
@@ -20,17 +22,28 @@ class BaseBackend(metaclass=ABCMeta):
     SECURITY_CODE_EXPIRED = 2
     SECURITY_CODE_VERIFIED = 3
     SESSION_TOKEN_INVALID = 4
+    SECURITY_CODE_TOO_MANY_ATTEMPTS = 5
 
-    def __init__(self, **settings):
-        self.exception_class = None
+    # Exception a provider raises from `send_sms`, caught and logged when
+    # sending a verification. Concrete backends narrow this to their provider's
+    # error type. Defaults to `Exception` so backends that never set it still
+    # get their errors logged rather than raising from the `except` clause.
+    exception_class = Exception
+
+    # Accepts and discards `**settings` so concrete backends can call
+    # `super().__init__(**options)`. Not abstract: there is nothing to override.
+    def __init__(self, **settings):  # noqa: B027
+        pass
 
     @abstractmethod
-    def send_sms(self, numbers, message):
+    def send_sms(self, number, message):
         raise NotImplementedError()
 
-    @abstractmethod
     def send_bulk_sms(self, numbers, message):
-        raise NotImplementedError()
+        # Called positionally so backends that rename `send_sms` parameters
+        # still work with the inherited default.
+        for number in numbers:
+            self.send_sms(number, message)
 
     @classmethod
     def generate_security_code(cls):
@@ -62,18 +75,6 @@ class BaseBackend(metaclass=ABCMeta):
         except AttributeError:
             return session_token
 
-    @classmethod
-    def check_security_code_expiry(cls, stored_verification):
-        """
-        Returns True if the `security_code` for the `stored_verification` is expired.
-        """
-        time_difference = timezone.now() - stored_verification.created_at
-        if time_difference.seconds > django_settings.PHONE_VERIFICATION.get(
-            "SECURITY_CODE_EXPIRATION_TIME"
-        ):
-            return True
-        return False
-
     def create_security_code_and_session_token(self, number):
         """
         Creates a temporary `security_code` and `session_token` inside the DB.
@@ -102,6 +103,37 @@ class BaseBackend(metaclass=ABCMeta):
         )
         return security_code, session_token
 
+    def _should_bypass_code_check(self, security_code):
+        """
+        Hook for sandbox backends to bypass security code validation.
+        Returns True if the code check should be bypassed.
+
+        :param security_code: The security code to check
+        :return: Boolean indicating whether to bypass code validation
+        """
+        return False
+
+    def _consume_attempt(self, verification):
+        """Count one attempt against MAX_FAILED_ATTEMPTS, returning False once none are left.
+
+        The limit check and the increment are one conditional UPDATE, so parallel requests
+        cannot all pass the check before any of them is counted.
+        """
+        max_failed_attempts = django_settings.PHONE_VERIFICATION.get(
+            "MAX_FAILED_ATTEMPTS", DEFAULT_MAX_FAILED_ATTEMPTS
+        )
+        consumed = SMSVerification.objects.filter(
+            pk=verification.pk, failed_attempts__lt=max_failed_attempts
+        ).update(failed_attempts=models.F("failed_attempts") + 1)
+        if consumed:
+            verification.failed_attempts += 1
+        return bool(consumed)
+
+    def _reset_failed_attempts(self, verification):
+        """Reset failed attempts counter to 0."""
+        verification.failed_attempts = 0
+        verification.save(update_fields=['failed_attempts'])
+
     def validate_security_code(self, security_code, phone_number, session_token):
         """
         A utility method to verify if the `security_code` entered is valid for
@@ -120,21 +152,38 @@ class BaseBackend(metaclass=ABCMeta):
             - `BaseBackend.SECURITY_CODE_EXPIRED`
             - `BaseBackend.SECURITY_CODE_VERIFIED`
             - `BaseBackend.SESSION_TOKEN_INVALID`
+            - `BaseBackend.SECURITY_CODE_TOO_MANY_ATTEMPTS`
         """
         stored_verification = SMSVerification.objects.filter(
-            security_code=security_code, phone_number=phone_number
+            phone_number=phone_number, session_token=session_token
         ).first()
 
-        # check security_code exists
-        if stored_verification is None:
-            return stored_verification, self.SECURITY_CODE_INVALID
+        # Allow sandbox backends to bypass validation (but check brute force first if verification exists)
+        if self._should_bypass_code_check(security_code):
+            if stored_verification is None:
+                return SMSVerification.objects.none(), self.SECURITY_CODE_VALID
 
-        # check session code exists
-        if not stored_verification.session_token == session_token:
+            # Even for sandbox, check brute force limit first
+            if not self._consume_attempt(stored_verification):
+                return stored_verification, self.SECURITY_CODE_TOO_MANY_ATTEMPTS
+
+            self._reset_failed_attempts(stored_verification)
+            return SMSVerification.objects.none(), self.SECURITY_CODE_VALID
+
+        # check verification exists
+        if stored_verification is None:
             return stored_verification, self.SESSION_TOKEN_INVALID
 
+        # Count the attempt before comparing anything; a valid code resets the counter below.
+        if not self._consume_attempt(stored_verification):
+            return stored_verification, self.SECURITY_CODE_TOO_MANY_ATTEMPTS
+
+        # check security_code matches
+        if stored_verification.security_code != security_code:
+            return stored_verification, self.SECURITY_CODE_INVALID
+
         # check security_code is not expired
-        if self.check_security_code_expiry(stored_verification):
+        if stored_verification.is_expired:
             return stored_verification, self.SECURITY_CODE_EXPIRED
 
         # check security_code is not verified
@@ -145,6 +194,20 @@ class BaseBackend(metaclass=ABCMeta):
 
         # mark security_code as verified
         stored_verification.is_verified = True
-        stored_verification.save()
+        stored_verification.failed_attempts = 0
+        stored_verification.save(update_fields=['is_verified', 'failed_attempts'])
 
         return stored_verification, self.SECURITY_CODE_VALID
+
+    def generate_message(self, security_code, context=None):
+        """
+        Optionally override this method to customize the verification message.
+
+        If this method returns None, the PhoneVerificationService will fall back
+        to the default message defined in settings.
+
+        :param security_code: The generated verification code.
+        :param context: Optional dictionary with runtime values.
+        :return: A string message or None to trigger fallback.
+        """
+        return None

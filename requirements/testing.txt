@@ -1,10 +1,11 @@
 # Testing
 # -------------------------------------
-pytest==6.2.2
-pytest-django==4.1.0
-pytest-cov==2.11.1
+pytest==9.2.0
+pytest-django==4.14.0
+pytest-cov==7.1.0
 
-django-dynamic-fixture==3.1.1
-flake8-mypy==17.8.0
-pytest-mock==3.5.1
-tox==3.23.0
+django-dynamic-fixture==4.0.1
+pytest-mock==3.17.0
+freezegun==1.5.5
+tox==4.69.1
+ruff==0.17.8

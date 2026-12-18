@@ -1,3 +1,2 @@
 # -*- coding: utf-8 -*-
-
-default_app_config = "phone_verify.apps.PhoneVerificationConfig"
+__version__ = "3.4.0"

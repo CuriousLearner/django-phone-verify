@@ -2,15 +2,19 @@
 from __future__ import absolute_import, unicode_literals
 
 import json
-import time
+from datetime import timedelta
 
 # Third party stuff
 import pytest
 from django.apps import apps
 from django.test import override_settings
 from django.urls import reverse
+from django.utils import timezone
+from freezegun import freeze_time
 
 from conftest import backends, sandbox_backends
+from phone_verify.backends.base import BaseBackend
+
 from . import factories as f
 from .test_backends import _get_backend_cls
 
@@ -101,7 +105,7 @@ def test_phone_verification_with_incorrect_payload(client, backend):
 
         if backend_cls in backends:
             assert response.status_code == 400
-            assert response_data["non_field_errors"][0] == "Session Token mis-match"
+            assert response_data["non_field_errors"][0] == "Security code is not valid"
         elif backend_cls in sandbox_backends:
             # Sandbox Backend returns a 200 status code as it does not check the payload information
             assert response.status_code == 200
@@ -114,12 +118,9 @@ def test_phone_verification_with_incorrect_payload(client, backend):
         }
         response = client.json.post(url, data=data)
         response_data = json.loads(json.dumps(response.data))
-        if backend_cls in backends:
-            assert response.status_code == 400
-            assert response_data["non_field_errors"][0] == "Security code is not valid"
-        elif backend_cls in sandbox_backends:
-            # Sandbox Backend returns a 200 status code as it does not check the payload information
-            assert response.status_code == 200
+        # All backends (including sandbox) now properly validate wrong codes
+        assert response.status_code == 400
+        assert response_data["non_field_errors"][0] == "Security code is not valid"
 
         # Payload with incorrect phone_number
         data = {
@@ -137,6 +138,31 @@ def test_phone_verification_with_incorrect_payload(client, backend):
             assert response.status_code == 200
 
 
+class UnknownStatusBackend(BaseBackend):
+    """A custom backend returning a status that is not a `BaseBackend` constant."""
+
+    def send_sms(self, number, message):
+        pass
+
+    def validate_security_code(self, security_code, phone_number, session_token):
+        return object(), None
+
+
+def test_verify_rejects_unrecognised_status(client, backend):
+    """Anything other than SECURITY_CODE_VALID must fail verification."""
+    backend["BACKEND"] = "tests.test_api.UnknownStatusBackend"
+    with override_settings(PHONE_VERIFICATION=backend):
+        data = {
+            "phone_number": PHONE_NUMBER,
+            "security_code": SECURITY_CODE,
+            "session_token": SESSION_TOKEN,
+        }
+        response = client.json.post(reverse("phone-verify"), data=data)
+
+    assert response.status_code == 400
+    assert response.data["non_field_errors"][0] == "Security code is not valid"
+
+
 def test_check_security_code_expiry(client, backend):
     with override_settings(PHONE_VERIFICATION=backend):
         f.create_verification(
@@ -144,24 +170,62 @@ def test_check_security_code_expiry(client, backend):
             phone_number=PHONE_NUMBER,
             session_token=SESSION_TOKEN,
         )
-        time.sleep(2)
-        url = reverse("phone-verify")
-        data = {
-            "phone_number": PHONE_NUMBER,
-            "security_code": SECURITY_CODE,
-            "session_token": SESSION_TOKEN,
-        }
-        response = client.json.post(url, data=data)
-        response_data = json.loads(json.dumps(response.data))
 
-        backend_cls = _get_backend_cls(backend)
+        # Move time forward 2 seconds (past the 1-second expiration)
+        two_seconds_later = timezone.now() + timedelta(seconds=2)
+        with freeze_time(two_seconds_later):
+            url = reverse("phone-verify")
+            data = {
+                "phone_number": PHONE_NUMBER,
+                "security_code": SECURITY_CODE,
+                "session_token": SESSION_TOKEN,
+            }
+            response = client.json.post(url, data=data)
+            response_data = json.loads(json.dumps(response.data))
 
-        if backend_cls in backends:
-            assert response.status_code == 400
-            assert response_data["non_field_errors"][0] == "Security code has expired"
-        elif backend_cls in sandbox_backends:
-            # Sandbox Backend returns a 200 status code when verifying security code expiry
-            assert response.status_code == 200
+            backend_cls = _get_backend_cls(backend)
+
+            if backend_cls in backends:
+                assert response.status_code == 400
+                assert response_data["non_field_errors"][0] == "Security code has expired"
+            elif backend_cls in sandbox_backends:
+                # Sandbox Backend returns a 200 status code when verifying security code expiry
+                assert response.status_code == 200
+
+
+def test_check_security_code_expiry_with_deprecated_setting(client, backend):
+    """Test that expiry check works with deprecated SECURITY_CODE_EXPIRATION_TIME setting."""
+    backend_copy = backend.copy()
+    del backend_copy["SECURITY_CODE_EXPIRATION_SECONDS"]
+    backend_copy["SECURITY_CODE_EXPIRATION_TIME"] = 1
+
+    with override_settings(PHONE_VERIFICATION=backend_copy):
+        f.create_verification(
+            security_code=SECURITY_CODE,
+            phone_number=PHONE_NUMBER,
+            session_token=SESSION_TOKEN,
+        )
+
+        # Move time forward 2 seconds (past the 1-second expiration)
+        two_seconds_later = timezone.now() + timedelta(seconds=2)
+        with freeze_time(two_seconds_later):
+            url = reverse("phone-verify")
+            data = {
+                "phone_number": PHONE_NUMBER,
+                "security_code": SECURITY_CODE,
+                "session_token": SESSION_TOKEN,
+            }
+            response = client.json.post(url, data=data)
+            response_data = json.loads(json.dumps(response.data))
+
+            backend_cls = _get_backend_cls(backend_copy)
+
+            if backend_cls in backends:
+                assert response.status_code == 400
+                assert response_data["non_field_errors"][0] == "Security code has expired"
+            elif backend_cls in sandbox_backends:
+                # Sandbox Backend returns a 200 status code when verifying security code expiry
+                assert response.status_code == 200
 
 
 def test_verified_security_code(client, backend):
@@ -201,3 +265,65 @@ def test_verified_security_code(client, backend):
         response_data = json.loads(json.dumps(response.data))
         assert response.status_code == 200
         assert response.data["message"] == "Security code is valid."
+
+
+def test_phone_registration_with_accept_language_header(client, mocker, backend):
+    with override_settings(PHONE_VERIFICATION=backend):
+        zh_verification_message = "歡迎使用 {app}! 請使用安全碼 {security_code} 繼續。"
+        mocker.patch('phone_verify.services.gettext', return_value=zh_verification_message)
+
+        backend_service = backend.get("BACKEND")
+        mock_backend_send_sms = mocker.patch(f"{backend_service}.send_sms")
+
+        url = reverse("phone-register")
+        phone_number = PHONE_NUMBER
+        data = {"phone_number": phone_number}
+
+        # Send request with Accept-Language header
+        response = client.post(url, data, HTTP_ACCEPT_LANGUAGE="zh-hant")
+
+        assert response.status_code == 200
+        assert "session_token" in response.data
+        SMSVerification = apps.get_model("phone_verify", "SMSVerification")
+        sms_verification = SMSVerification.objects.get(
+            session_token=response.data["session_token"], phone_number=phone_number
+        )
+        assert sms_verification
+        actual_message = zh_verification_message.format(
+            app=backend['APP_NAME'],
+            security_code=sms_verification.security_code
+        )
+        mock_backend_send_sms.assert_called_with("+13478379634", actual_message)
+
+
+@pytest.mark.parametrize(
+    "accept_language, expected_language",
+    [
+        # Highest quality value wins, regardless of position in the header.
+        ("de;q=0.5,en;q=0.9", "en"),
+        # Equal or absent quality values keep the order of the header.
+        ("fr,de", "fr"),
+        ("es", "es"),
+        # Anything outside settings.LANGUAGES falls back to LANGUAGE_CODE ("en-us", served
+        # as "en"), so arbitrary header values never reach translation.override().
+        ("en-US", "en"),
+        ("zz-unknown", "en"),
+        ("de;q=high", "en"),
+        ("", "en"),
+    ],
+)
+def test_register_negotiates_language_from_accept_language_header(
+    client, mocker, accept_language, expected_language
+):
+    mock_send = mocker.patch(
+        "phone_verify.api.send_security_code_and_generate_session_token",
+        return_value=SESSION_TOKEN,
+    )
+    url = reverse("phone-register")
+
+    response = client.post(
+        url, {"phone_number": PHONE_NUMBER}, HTTP_ACCEPT_LANGUAGE=accept_language
+    )
+
+    assert response.status_code == 200
+    assert mock_send.call_args.kwargs["language"] == expected_language
