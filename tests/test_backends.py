@@ -312,3 +312,11 @@ def test_min_token_length_validation(backend):
         with pytest.raises(ImproperlyConfigured) as exc:
             PhoneVerificationService(phone_number=PHONE_NUMBER)
         assert "TOKEN_LENGTH (4) cannot be less than MIN_TOKEN_LENGTH (6)" in str(exc.value)
+
+
+def test_console_backend_prints_sms_instead_of_sending(capsys):
+    from phone_verify.backends.console import ConsoleBackend
+
+    ConsoleBackend().send_sms(PHONE_NUMBER, "Your code is 123456")
+
+    assert capsys.readouterr().out == f"SMS to {PHONE_NUMBER}: Your code is 123456\n"
