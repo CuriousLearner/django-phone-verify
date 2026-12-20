@@ -2,6 +2,7 @@
 
 # Third Party Stuff
 from django.utils.translation import get_language_from_request
+from django.utils.translation import gettext as _
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny
@@ -39,4 +40,4 @@ class VerificationViewSet(viewsets.GenericViewSet):
     def verify(self, request):
         serializer = SMSVerificationSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        return Response({"message": "Security code is valid."})
+        return Response({"message": _("Security code is valid.")})

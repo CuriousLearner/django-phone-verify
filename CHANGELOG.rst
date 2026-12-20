@@ -1,6 +1,17 @@
 Release Notes
 -------------
 
+[Unreleased]
+^^^^^^^^^^^^
+
+Added
+"""""
+- **Translations**: Added ``phone_verify/locale`` with the English source catalog, so translations of the library's messages and admin labels can be contributed and ship with the package. The contributing guide explains how to add a language.
+
+Fixed
+"""""
+- **Verify Endpoint**: The ``Security code is valid.`` response message is now marked for translation.
+
 [3.5.0] - 2026-12-20
 ^^^^^^^^^^^^^^^^^^^^
 

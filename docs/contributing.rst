@@ -89,6 +89,41 @@ This installs your local copy instead of the one from PyPI, allowing you to test
 
 Once you're satisfied, refer back to the :ref:`running-tests` section to verify that everything works correctly before submitting a pull request.
 
+.. _adding-a-translation:
+
+Adding a Translation
+--------------------
+
+The library's messages and admin labels are translated with the catalogs in ``phone_verify/locale``.
+To add a language:
+
+1. **Install GNU gettext**
+
+   Django's translation commands need it. Use ``brew install gettext`` on macOS or ``sudo apt install gettext`` on Debian and Ubuntu.
+
+2. **Create the catalog**
+
+   From the ``phone_verify`` directory, run ``makemessages`` with the language's locale name, such as ``fa``, ``pt_BR`` or ``zh_Hant``:
+
+   .. code-block:: shell
+
+       cd phone_verify
+       django-admin makemessages -l fa
+
+3. **Translate**
+
+   Fill in every ``msgstr`` in ``locale/fa/LC_MESSAGES/django.po``.
+
+4. **Compile and commit**
+
+   .. code-block:: shell
+
+       django-admin compilemessages -l fa
+
+   Commit both ``django.po`` and ``django.mo``, then open a pull request.
+
+The same steps update an existing translation after the source strings change.
+
 ----
 
 Feel free to open issues, suggest improvements, and submit pull requests. Happy coding!
