@@ -27,7 +27,7 @@ try:
     from phone_verify import __version__
     release = __version__
 except ImportError:
-    release = "3.4.0"
+    release = "3.5.0"
 
 # The short X.Y version
 version = ".".join(release.split(".")[:2])

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "django-phone-verify"
-version = "3.4.0"
+version = "3.5.0"
 description = "A Django app to support phone number verification using security code sent via SMS."
 readme = "README.rst"
 requires-python = ">=3.11"
