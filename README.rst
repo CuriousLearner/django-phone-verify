@@ -20,7 +20,7 @@ django-phone-verify
 .. image:: https://img.shields.io/badge/Maintained%3F-yes-green.svg
     :target: https://GitHub.com/CuriousLearner/django-phone-verify/graphs/commit-activity
 
-.. image:: https://badge.fury.io/py/django-phone-verify.svg
+.. image:: https://img.shields.io/pypi/v/django-phone-verify
     :target: https://pypi.python.org/pypi/django-phone-verify/
 
 .. image:: https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=flat-square
