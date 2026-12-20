@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=45", "wheel", "setuptools_scm[toml]>=6.2"]
+requires = ["setuptools>=77", "wheel", "setuptools_scm[toml]>=6.2"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,7 +8,7 @@ version = "3.5.0"
 description = "A Django app to support phone number verification using security code sent via SMS."
 readme = "README.rst"
 requires-python = ">=3.11"
-license = {text = "GPLv3"}
+license = "GPL-3.0-only"
 authors = [
     {name = "Sanyam Khurana", email = "sanyam@sanyamkhurana.com"}
 ]
@@ -32,7 +32,6 @@ classifiers = [
     "Framework :: Django :: 6.0",
     "Framework :: Django :: 6.1",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
     "Operating System :: OS Independent",
     "Programming Language :: Python",
     "Programming Language :: Python :: 3.11",
