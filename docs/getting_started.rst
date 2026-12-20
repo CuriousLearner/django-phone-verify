@@ -222,8 +222,9 @@ If ``status`` equals ``BaseBackend.SECURITY_CODE_VALID`` (the integer ``0``),
 congratulations! Your setup is working correctly.
 
 .. tip::
-    **Testing Without Real SMS**: To test without sending actual SMS messages, use a sandbox backend.
-    See :doc:`customization` for how to create a sandbox backend that returns a fixed code.
+    **Developing Without Real SMS**: Set ``BACKEND`` to ``phone_verify.backends.console.ConsoleBackend``
+    to print each message to the console instead of sending it, with ``"OPTIONS": {}``.
+    For a fixed code in automated tests, see :doc:`customization` for sandbox backends.
 
 Next Steps
 ----------
