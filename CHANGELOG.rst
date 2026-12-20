@@ -1,12 +1,16 @@
 Release Notes
 -------------
 
-[Unreleased]
-^^^^^^^^^^^^
+[3.6.0] - 2026-12-20
+^^^^^^^^^^^^^^^^^^^^
 
 Added
 """""
 - **Translations**: Added ``phone_verify/locale`` with the English source catalog, so translations of the library's messages and admin labels can be contributed and ship with the package. The contributing guide explains how to add a language.
+
+Changed
+"""""""
+- **Packaging**: The license is declared as the SPDX expression ``GPL-3.0-only``, and building from source now requires setuptools 77 or newer.
 
 Fixed
 """""
