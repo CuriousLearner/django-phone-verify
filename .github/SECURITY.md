@@ -6,6 +6,7 @@ We actively support the following versions of django-phone-verify with security 
 
 | Version | Supported          |
 | ------- | ------------------ |
+| 3.6.x   | :white_check_mark: |
 | 3.5.x   | :white_check_mark: |
 | 3.4.x   | :white_check_mark: |
 | 3.3.x   | :white_check_mark: |
