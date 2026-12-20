@@ -586,6 +586,9 @@ The library automatically detects the user's language from the ``Accept-Language
 and localizes the verification message accordingly. This is useful for applications serving
 users in multiple countries or regions.
 
+The library's own strings, such as API error messages and admin labels, use the translation
+catalogs shipped in ``phone_verify/locale``. To add a language, see :ref:`adding-a-translation`.
+
 Setup
 ^^^^^
 
