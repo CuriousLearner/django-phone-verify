@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 # Third Party Stuff
 from django.apps import apps
 from django_dynamic_fixture import G

@@ -1,6 +1,3 @@
-# -*- coding: utf-8 -*-
-from __future__ import absolute_import
-
 # Third Party Stuff
 from twilio.base.exceptions import TwilioRestException
 from twilio.http.http_client import TwilioHttpClient
@@ -12,7 +9,7 @@ from .base import BaseBackend
 
 class TwilioBackend(BaseBackend):
     def __init__(self, **options):
-        super(TwilioBackend, self).__init__(**options)
+        super().__init__(**options)
         # Lower case it just to be sure
         options = {key.lower(): value for key, value in options.items()}
         self._sid = options.get("sid", None)
@@ -30,7 +27,7 @@ class TwilioBackend(BaseBackend):
 
 class TwilioSandboxBackend(TwilioBackend):
     def __init__(self, **options):
-        super(TwilioSandboxBackend, self).__init__(**options)
+        super().__init__(**options)
         # Lower case it just to be sure
         options = {key.lower(): value for key, value in options.items()}
         self._token = options.get("sandbox_token")

@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 # Local
 from .base import BaseBackend
 
