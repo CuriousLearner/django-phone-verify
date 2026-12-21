@@ -1,5 +1,4 @@
 DJANGO_SETTINGS = {
-    # PyJWT warns when an HMAC key is shorter than 32 bytes.
     "SECRET_KEY": "test-only-secret-key-that-is-at-least-32-bytes",
     "DATABASES": {"default": {"ENGINE": "django.db.backends.sqlite3"}},
     "ROOT_URLCONF": "phone_verify.urls",

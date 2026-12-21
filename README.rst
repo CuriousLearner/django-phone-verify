@@ -170,7 +170,7 @@ Quick Start
 
     # Response:
     # {
-    #   "session_token": "eyJ0eXAiOiJKV1QiLCJhbGc..."
+    #   "session_token": "kR3vXq0pZ8fLw2nYc..."
     # }
 
 **Step 2: Verify the code**
@@ -182,7 +182,7 @@ Quick Start
       -d '{
         "phone_number": "+1234567890",
         "security_code": "123456",
-        "session_token": "eyJ0eXAiOiJKV1QiLCJhbGc..."
+        "session_token": "kR3vXq0pZ8fLw2nYc..."
       }'
 
     # Response:

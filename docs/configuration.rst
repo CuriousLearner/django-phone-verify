@@ -547,7 +547,7 @@ Example: Complete Production Configuration
 
     # settings.py
     import os
-    from dotenv import load_dotenv
+    from dotenv import load_dotenv  # pip install python-dotenv
 
     load_dotenv()
 

@@ -62,7 +62,7 @@ When using django-phone-verify in production, we recommend:
 
 3. **Environment Variables**: Store sensitive credentials (Twilio/Nexmo keys) in environment variables, never in code
 
-4. **HTTPS Only**: Always use HTTPS in production to protect session tokens and security codes in transit. Session tokens are bearer values: they are matched against the database as opaque strings and are never decoded or signature-checked, so anyone holding one can attempt the verify step for that phone number
+4. **HTTPS Only**: Always use HTTPS in production to protect session tokens and security codes in transit. Session tokens are bearer values: they are random strings matched against the database, so anyone holding one can attempt the verify step for that phone number
 
 5. **Token Expiration**: Set reasonable `SECURITY_CODE_EXPIRATION_SECONDS` values (recommended: 300-600 seconds)
 

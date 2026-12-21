@@ -73,7 +73,7 @@ PhoneVerificationService
       from phone_verify.services import send_security_code_and_generate_session_token
 
       session_token = send_security_code_and_generate_session_token("+1234567890")
-      # Returns: "eyJ0eXAiOiJKV1QiLCJhbGc..."
+      # Returns: "kR3vXq0pZ8fLw2nYc..."
 
       # Send the message in Spanish
       session_token = send_security_code_and_generate_session_token(
@@ -170,10 +170,12 @@ BaseBackend
 
    .. py:classmethod:: generate_session_token(phone_number)
 
-      Generate a unique JWT session token for the phone number.
+      Generate a random session token: 32 bytes from Python's ``secrets`` module, as a
+      43-character URL-safe string. It carries no data and is only ever compared with the
+      stored copy.
 
-      :param str phone_number: Phone number to encode
-      :return: JWT token
+      :param str phone_number: Not used by the default implementation; available to overrides
+      :return: Opaque random token
       :rtype: str
 
    .. py:method:: create_security_code_and_session_token(number)
@@ -299,7 +301,7 @@ SMSVerification
    - ``id`` (UUIDField): Primary key
    - ``phone_number`` (PhoneNumberField): Phone number being verified
    - ``security_code`` (CharField): The verification code sent
-   - ``session_token`` (CharField): JWT token for this verification session
+   - ``session_token`` (CharField): Opaque random token for this verification session
    - ``is_verified`` (BooleanField): Whether the code has been successfully verified
    - ``failed_attempts`` (PositiveIntegerField): Number of failed verification attempts (default: 0)
    - ``created_at`` (DateTimeField): When the verification was created
@@ -396,7 +398,7 @@ SMSVerificationSerializer
       serializer = SMSVerificationSerializer(data={
           "phone_number": "+1234567890",
           "security_code": "123456",
-          "session_token": "eyJ0eXAi..."
+          "session_token": "kR3vXq0pZ8fLw2nYc..."
       })
       if not serializer.is_valid():
           return Response(serializer.errors, status=400)
@@ -436,7 +438,7 @@ VerificationViewSet
       .. code-block:: json
 
          {
-             "session_token": "eyJ0eXAiOiJKV1QiLCJ..."
+             "session_token": "kR3vXq0pZ8fLw2nYc..."
          }
 
    .. py:method:: verify(request)
@@ -452,7 +454,7 @@ VerificationViewSet
          {
              "phone_number": "+1234567890",
              "security_code": "123456",
-             "session_token": "eyJ0eXAiOiJKV1QiLCJ..."
+             "session_token": "kR3vXq0pZ8fLw2nYc..."
          }
 
       **Response:**

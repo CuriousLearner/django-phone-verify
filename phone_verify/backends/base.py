@@ -1,10 +1,9 @@
 # -*- coding: utf-8 -*-
 
-import random
+import secrets
 from abc import ABCMeta, abstractmethod
 
 # Third Party Stuff
-import jwt
 from django.conf import settings as django_settings
 from django.db import models, transaction
 from django.utils.crypto import get_random_string
@@ -66,19 +65,8 @@ class BaseBackend(metaclass=ABCMeta):
         Returns a unique session_token for
         identifying a particular device in subsequent calls.
         """
-        data = {"phone_number": phone_number, "nonce": random.random()}
-        session_token = jwt.encode(data, django_settings.SECRET_KEY)
-        try:
-            # PyJWT 2.0 returns a string instead of bytes
-            # Bytes will always need a .decode() method.
-            # We cannot upgrade to PyJWT 2.0.0 for now
-            # since there is a dependency conflict with twilio.
-            # TODO: Just return session_token when the other lib
-            # versions are updated and we can pin PyJWT >= 2.0.0
-            # More info: https://github.com/CuriousLearner/django-phone-verify/pull/57
-            return session_token.decode()
-        except AttributeError:
-            return session_token
+        # An opaque random value: it is only ever compared with the stored copy, never decoded.
+        return secrets.token_urlsafe(32)
 
     def create_security_code_and_session_token(self, number):
         """

@@ -9,6 +9,7 @@ Changed
 - **Timeouts**: The Twilio and Nexmo backends wait at most ``BaseBackend.request_timeout`` seconds (10 by default) for each connection attempt to the provider and for each part of its reply. The provider SDKs set no timeout of their own, so a stalled provider used to hold the web worker.
 - **Provider SDKs**: The ``twilio`` and ``nexmo`` extras now require ``twilio>=7.0.0`` and ``nexmo>=2.5.1``, the oldest releases the backends work with.
 - **Logging**: The error logged when a send fails shows a masked phone number, such as ``+13****34``.
+- **Session Tokens**: A session token is now 32 random bytes from Python's ``secrets`` module instead of a JWT. The JWT was never decoded, and its random part came from ``random.random()``, which is not meant for security. Tokens issued before the upgrade keep working, because tokens are only ever compared with the stored copy. If your clients decode the token, override ``generate_session_token()`` in a custom backend to keep the old format.
 - **Admin**: The admin no longer shows security codes or session tokens, and ``str()`` of an ``SMSVerification`` is its phone number alone. A code and its session token are all the ``verify`` endpoint asks for, so read-only admin access was enough to complete a verification for another number. To read codes during development, use ``ConsoleBackend`` or a sandbox backend.
 - **URLs**: ``phone_verify.urls`` is built with Django REST Framework's ``SimpleRouter``, so it adds only the ``register`` and ``verify`` routes. It used to add an API root view at the mount point as well, which hid the root view of a project router mounted on the same prefix, and format suffix routes such as ``/phone/register.json``, which answered with a 500.
 - **Database**: Added an index on the ``phone_number`` column of ``sms_verification``. Every ``register`` and ``verify`` call looks a record up by phone number, and no index served that lookup. Run ``python manage.py migrate`` after upgrading. PostgreSQL blocks writes to the table while it builds the index, which takes under a second for a million rows. For a much larger table, run ``CREATE INDEX CONCURRENTLY sms_verification_phone_idx ON sms_verification (phone_number)`` first and then ``python manage.py migrate phone_verify 0004 --fake``.
@@ -23,6 +24,10 @@ Fixed
 - **Documentation**: Corrected the rate limiting examples in the security guide. The ``django-ratelimit`` example failed on every request, the throttle classes shared one counter and skipped logged-in users, and the per-number example counted each spelling of a number separately.
 - **Documentation**: The examples return the errors of ``SMSVerificationSerializer`` instead of raising them with ``raise_exception=True``. If your database has ``ATOMIC_REQUESTS`` on, an exception rolls the request back, and the failed attempt count that locks a code is rolled back with it. If your own views raise on that serializer, change them the same way.
 - **Documentation**: The Celery example returns the session token in the response, the marketing example stores numbers in E.164, and the example settings use a 10 minute expiry with one-time codes, as the security guide recommends.
+
+Removed
+"""""""
+- **Dependencies**: ``PyJWT`` is no longer a dependency. If your project imports ``jwt`` itself, add ``PyJWT`` to your own requirements.
 
 [3.6.0] - 2026-12-20
 ^^^^^^^^^^^^^^^^^^^^
