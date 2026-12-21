@@ -7,6 +7,7 @@ import logging
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.utils.translation import gettext, override
+from phonenumber_field.phonenumber import PhoneNumber
 
 # phone_verify stuff
 from .backends import get_sms_backend
@@ -105,6 +106,10 @@ class PhoneVerificationService(object):
 
 
 def send_security_code_and_generate_session_token(phone_number, language=None):
+    if isinstance(phone_number, PhoneNumber):
+        # str() follows PHONENUMBER_DEFAULT_FORMAT, which can drop the country code. A number
+        # that does not parse has no E.164 form, so it goes through as the text it came from.
+        phone_number = phone_number.as_e164 if phone_number.is_valid() else str(phone_number)
     sms_backend = get_sms_backend(phone_number)
     security_code, session_token = sms_backend.create_security_code_and_session_token(
         phone_number
@@ -113,9 +118,10 @@ def send_security_code_and_generate_session_token(phone_number, language=None):
     try:
         service.send_verification(phone_number, security_code)
     except service.backend.exception_class as exc:
+        # Masked, as docs/security.rst asks of integrators. The provider's own text is logged as is.
         logger.error(
             "Error in sending verification code to {phone_number}: "
-            "{error}".format(phone_number=phone_number, error=exc)
+            "{error}".format(phone_number=phone_number[:3] + "****" + phone_number[-2:], error=exc)
         )
     return session_token
 

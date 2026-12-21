@@ -4,8 +4,17 @@ Release Notes
 [Unreleased]
 ^^^^^^^^^^^^
 
+Changed
+"""""""
+- **Timeouts**: The Twilio and Nexmo backends wait at most ``BaseBackend.request_timeout`` seconds (10 by default) for each connection attempt to the provider and for each part of its reply. The provider SDKs set no timeout of their own, so a stalled provider used to hold the web worker.
+- **Provider SDKs**: The ``twilio`` and ``nexmo`` extras now require ``twilio>=7.0.0`` and ``nexmo>=2.5.1``, the oldest releases the backends work with.
+- **Logging**: The error logged when a send fails shows a masked phone number, such as ``+13****34``.
+
 Fixed
 """""
+- **Phone Number Format**: The register endpoint passes the number to the backend in E.164. It used ``str()`` on the parsed number, which follows ``PHONENUMBER_DEFAULT_FORMAT``, so a project that displays national numbers sent them to the provider without a country code. ``send_security_code_and_generate_session_token()`` now accepts a ``PhoneNumber`` object as well as a string.
+- **Nexmo**: ``NexmoBackend`` raises ``nexmo.Error`` when Nexmo rejects a message. Nexmo reports a rejection, such as bad credentials or an empty balance, with HTTP 200 and a non-zero message status, which the backend ignored. A reply in any other shape raises too. ``send_bulk_sms()`` therefore stops at the first rejected number, as it always did with Twilio, and ``NexmoSandboxBackend`` with placeholder credentials now logs a ``Bad Credentials`` error on every ``register``.
+- **Backend Import Errors**: The error for a backend that cannot be imported names the path and the underlying cause. It used to guess from the path, so a typo in the class name was reported as a missing ``twilio`` or ``nexmo`` package.
 - **Documentation**: The two-factor login, password reset and phone number change examples verified a code for whichever phone number the request sent. They now verify it against the number stored for the account, so a code sent to another phone is rejected. If you built on these examples, make the same change in your views.
 - **Documentation**: Corrected the rate limiting examples in the security guide. The ``django-ratelimit`` example failed on every request, the throttle classes shared one counter and skipped logged-in users, and the per-number example counted each spelling of a number separately.
 - **Documentation**: The examples return the errors of ``SMSVerificationSerializer`` instead of raising them with ``raise_exception=True``. If your database has ``ATOMIC_REQUESTS`` on, an exception rolls the request back, and the failed attempt count that locks a code is rolled back with it. If your own views raise on that serializer, change them the same way.

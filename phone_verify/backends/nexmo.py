@@ -3,9 +3,22 @@ from __future__ import absolute_import
 
 # Third Party Stuff
 import nexmo
+from requests.adapters import HTTPAdapter
 
 # Local
 from .base import BaseBackend
+
+
+class _TimeoutAdapter(HTTPAdapter):
+    """Gives every request a timeout. The nexmo SDK has no option for one."""
+
+    def __init__(self, timeout):
+        super().__init__()
+        self.timeout = timeout
+
+    def send(self, request, **kwargs):
+        kwargs["timeout"] = self.timeout
+        return super().send(request, **kwargs)
 
 
 class NexmoBackend(BaseBackend):
@@ -19,11 +32,20 @@ class NexmoBackend(BaseBackend):
         self._from = options.get("from", None)
 
         self.client = nexmo.Client(key=self._key, secret=self._secret)
+        self.client.session.mount("https://", _TimeoutAdapter(self.request_timeout))
         # Base of ClientError and ServerError, so a 5xx is logged like a 4xx.
         self.exception_class = nexmo.Error
 
     def send_sms(self, number, message):
-        self.client.send_message({"from": self._from, "to": number, "text": message})
+        response = self.client.send_message({"from": self._from, "to": number, "text": message})
+        # Nexmo answers a rejected message with HTTP 200 and a non-zero status on the message.
+        try:
+            rejected = [part for part in response["messages"] if part["status"] != "0"]
+        except (TypeError, KeyError) as e:
+            # Not the documented JSON, such as an error page from a proxy.
+            raise nexmo.Error(f"Unexpected reply from Nexmo: {response!r:.200}") from e
+        if rejected:
+            raise nexmo.Error(rejected[0].get("error-text", rejected[0]["status"]))
 
 
 class NexmoSandboxBackend(NexmoBackend):

@@ -20,7 +20,9 @@ This example demonstrates how to integrate Nexmo. The same pattern applies to an
 Step 1: Create the Backend File
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Create a new Python file in your Django project, e.g., ``nexmo.py``.
+Create a new Python file in one of your apps, e.g., ``yourapp/sms_backends.py``. Do not name
+it after the SDK it imports: a top-level ``nexmo.py`` would be imported in place of the
+``nexmo`` package.
 
 Step 2: Configure Django Settings
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -30,7 +32,7 @@ Update your ``settings.py``:
 .. code-block:: python
 
     PHONE_VERIFICATION = {
-        'BACKEND': 'nexmo.NexmoBackend',
+        'BACKEND': 'yourapp.sms_backends.NexmoBackend',
         'OPTIONS': {
             'KEY': 'Fake Key',
             'SECRET': 'Fake Secret',
@@ -67,11 +69,15 @@ Step 3: Implement the Backend Class
             self.exception_class = nexmo.Error
 
         def send_sms(self, number, message):
-            self.client.send_message({
+            response = self.client.send_message({
                 'from': self._from,
                 'to': number,
                 'text': message,
             })
+            # Nexmo answers a rejected message with HTTP 200 and a non-zero status
+            for part in response['messages']:
+                if part['status'] != '0':
+                    raise nexmo.Error(part.get('error-text', part['status']))
 
         def generate_message(self, security_code, context=None):
             """You can optionally override the message formatting by
@@ -93,6 +99,11 @@ What ``exception_class`` Is For
 the caller. Set ``exception_class`` to your provider client's exception type so that only
 provider errors are swallowed. ``BaseBackend`` defaults it to ``Exception``, which catches
 everything, including bugs in your own code, so it is worth narrowing.
+
+Some providers report a failed send in the body of a successful HTTP response, as Nexmo does
+above. Raise from ``send_sms`` in that case, or the failure is never logged. Give your client
+a timeout as well, so that a stalled provider cannot hold a web worker. The built-in backends
+use ``BaseBackend.request_timeout``.
 
 Do You Need ``send_bulk_sms``?
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -151,7 +162,7 @@ Step 2: Configure Django to Use the Sandbox Backend
 .. code-block:: python
 
     PHONE_VERIFICATION = {
-        'BACKEND': 'nexmo.NexmoSandboxBackend',
+        'BACKEND': 'yourapp.sms_backends.NexmoSandboxBackend',
         'OPTIONS': {
             'KEY': 'Fake Key',
             'SECRET': 'Fake Secret',

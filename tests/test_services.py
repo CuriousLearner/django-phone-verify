@@ -8,6 +8,7 @@ from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
 from nexmo.errors import ClientError, ServerError
+from phonenumber_field.phonenumber import PhoneNumber, to_python
 from twilio.base.exceptions import TwilioRestException
 
 # phone_verify Stuff
@@ -59,7 +60,7 @@ def test_exception_is_logged_when_raised(client, mocker, backend):
             mock_send_verification.side_effect = exc
         send_security_code_and_generate_session_token(phone_number="+13478379634")
         mock_logger.error.assert_called_once_with(
-            f"Error in sending verification code to +13478379634: {exc}"
+            f"Error in sending verification code to +13****34: {exc}"
         )
 
 
@@ -184,25 +185,70 @@ def test_provider_error_is_logged_when_backend_omits_exception_class(mocker):
     assert "provider is down" in mock_logger.error.call_args[0][0]
 
 
+NEXMO_SETTINGS = {
+    "BACKEND": "phone_verify.backends.nexmo.NexmoBackend",
+    "OPTIONS": {"KEY": "fake", "SECRET": "fake", "FROM": "+14755292729"},
+    "TOKEN_LENGTH": 6,
+    "MESSAGE": "Your code is {security_code}",
+    "APP_NAME": "Phone Verify",
+    "SECURITY_CODE_EXPIRATION_SECONDS": 600,
+    "VERIFY_SECURITY_CODE_ONLY_ONCE": True,
+}
+
+
 def test_nexmo_server_error_is_logged_not_raised(mocker):
     """Nexmo reports a 5xx as `ServerError`, which is not a `ClientError`."""
-    settings_dict = {
-        "BACKEND": "phone_verify.backends.nexmo.NexmoBackend",
-        "OPTIONS": {"KEY": "fake", "SECRET": "fake", "FROM": "+14755292729"},
-        "TOKEN_LENGTH": 6,
-        "MESSAGE": "Your code is {security_code}",
-        "APP_NAME": "Phone Verify",
-        "SECURITY_CODE_EXPIRATION_SECONDS": 600,
-        "VERIFY_SECURITY_CODE_ONLY_ONCE": True,
-    }
     mocker.patch("nexmo.Client.send_message", side_effect=ServerError("503 response from rest.nexmo.com"))
-    with override_settings(PHONE_VERIFICATION=settings_dict):
+    with override_settings(PHONE_VERIFICATION=NEXMO_SETTINGS):
         mock_logger = mocker.patch("phone_verify.services.logger")
         session_token = send_security_code_and_generate_session_token("+13478379634")
 
     assert session_token
     mock_logger.error.assert_called_once()
     assert "503 response" in mock_logger.error.call_args[0][0]
+
+
+@pytest.mark.parametrize("messages, logged", [
+    ([{"status": "0", "message-id": "0A0000000123ABCD1"}], None),
+    ([{"status": "4", "error-text": "Bad Credentials"}], "Bad Credentials"),
+    # A long text goes out in parts, and any one of them can be rejected.
+    ([{"status": "0"}, {"status": "9", "error-text": "Partner quota violation"}], "Partner quota violation"),
+    # The SDK returns None for an empty reply and bytes for one that is not JSON.
+    (None, "Unexpected reply from Nexmo"),
+    (b"<html>Bad Gateway</html>", "Unexpected reply from Nexmo"),
+    ([{"error-text": "no status"}], "Unexpected reply from Nexmo"),
+])
+def test_nexmo_message_status_decides_whether_the_send_failed(mocker, messages, logged):
+    """Nexmo answers a rejected message with HTTP 200, so the SDK returns it without raising."""
+    reply = {"messages": messages} if isinstance(messages, list) else messages
+    mocker.patch("nexmo.Client.send_message", return_value=reply)
+    with override_settings(PHONE_VERIFICATION=NEXMO_SETTINGS):
+        mock_logger = mocker.patch("phone_verify.services.logger")
+        send_security_code_and_generate_session_token("+13478379634")
+
+    if logged is None:
+        mock_logger.error.assert_not_called()
+    else:
+        mock_logger.error.assert_called_once()
+        assert logged in mock_logger.error.call_args[0][0]
+
+
+def test_send_security_code_accepts_a_phone_number_object(mocker):
+    send_sms = mocker.patch("phone_verify.backends.twilio.TwilioBackend.send_sms")
+
+    session_token = send_security_code_and_generate_session_token(PhoneNumber.from_string("+13478379634"))
+
+    assert session_token
+    assert send_sms.call_args[0][0] == "+13478379634"
+
+
+def test_send_security_code_passes_an_unparsable_phone_number_object_through_as_text(mocker):
+    """A model field returns a PhoneNumber object even for stored text that is not a number."""
+    send_sms = mocker.patch("phone_verify.backends.twilio.TwilioBackend.send_sms")
+
+    send_security_code_and_generate_session_token(to_python("12345"))
+
+    assert send_sms.call_args[0][0] == "12345"
 
 
 class DummyBackend:

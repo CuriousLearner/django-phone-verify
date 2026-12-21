@@ -54,7 +54,10 @@ PhoneVerificationService
    The database record is written before the SMS is dispatched, and send failures matching the
    backend's ``exception_class`` are logged rather than raised.
 
-   :param str phone_number: The phone number to send the code to
+   :param phone_number: The phone number to send the code to. A ``PhoneNumber`` object is
+                        converted to E.164, whatever ``PHONENUMBER_DEFAULT_FORMAT`` is. A
+                        string is passed to the backend as given, so use E.164
+   :type phone_number: str or phonenumber_field.phonenumber.PhoneNumber
    :param language: Optional language code for the SMS message, forwarded to
                     ``PhoneVerificationService``. The DRF ``register`` endpoint fills this in
                     with Django's ``get_language_from_request()``, so it is always one of
@@ -134,6 +137,9 @@ BaseBackend
    - ``SECURITY_CODE_VERIFIED = 3`` - Code already used (when ``VERIFY_SECURITY_CODE_ONLY_ONCE=True``)
    - ``SESSION_TOKEN_INVALID = 4`` - Session token doesn't match
    - ``SECURITY_CODE_TOO_MANY_ATTEMPTS = 5`` - Too many failed attempts (when ``MAX_FAILED_ATTEMPTS`` is exceeded)
+   - ``request_timeout = 10`` - Seconds the built-in backends wait for each connection attempt
+     to their provider and for each part of its reply. A longer wait raises a ``requests``
+     exception. Override it in a subclass to change it
 
    **Abstract Methods (must be implemented):**
 

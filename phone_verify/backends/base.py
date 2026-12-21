@@ -30,6 +30,11 @@ class BaseBackend(metaclass=ABCMeta):
     # get their errors logged rather than raising from the `except` clause.
     exception_class = Exception
 
+    # Seconds the built-in backends wait for each connection attempt to their provider and
+    # for each part of its reply. The provider SDKs set no limit of their own, so a stalled
+    # connection would hold the web worker until it is killed.
+    request_timeout = 10
+
     # Accepts and discards `**settings` so concrete backends can call
     # `super().__init__(**options)`. Not abstract: there is nothing to override.
     def __init__(self, **settings):  # noqa: B027

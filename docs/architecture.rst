@@ -106,7 +106,7 @@ Step 1: Request Verification Code
 5. ``PhoneVerificationService.send_verification()`` formats the message and hands it to the
    backend's ``send_sms()``. Errors matching the backend's ``exception_class`` (the provider's
    API errors, for the built-in backends) are logged and swallowed, so the caller still gets a
-   session token. Anything else, such as a network failure, propagates
+   session token. Anything else, such as a network failure or a timeout, propagates
 6. Returns ``session_token`` to the caller
 7. User receives SMS with security code on their phone
 
