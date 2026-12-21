@@ -24,7 +24,7 @@ class VerificationViewSet(viewsets.GenericViewSet):
         serializer.is_valid(raise_exception=True)
 
         session_token = send_security_code_and_generate_session_token(
-            str(serializer.validated_data["phone_number"]),
+            serializer.validated_data["phone_number"],
             # LocaleMiddleware's negotiation, which only returns settings.LANGUAGES or LANGUAGE_CODE.
             # translation.override() caches every code it is given for the life of the process.
             language=get_language_from_request(request),

@@ -52,9 +52,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-twilio = ["twilio"]
-nexmo = ["nexmo"]
-all = ["twilio", "nexmo"]
+twilio = ["twilio>=7.0.0"]
+nexmo = ["nexmo>=2.5.1"]
+all = ["twilio>=7.0.0", "nexmo>=2.5.1"]
 
 [project.urls]
 Documentation = "https://django-phone-verify.readthedocs.io/"

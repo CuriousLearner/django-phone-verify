@@ -44,6 +44,17 @@ def test_phone_registration_sends_message(client, mocker, backend):
     )
 
 
+@override_settings(PHONENUMBER_DEFAULT_FORMAT="NATIONAL", PHONENUMBER_DEFAULT_REGION="IN")
+def test_registration_sends_the_number_in_e164_whatever_the_display_format(client, mocker):
+    """str() on the parsed number follows PHONENUMBER_DEFAULT_FORMAT, which drops the country code here."""
+    send_sms = mocker.patch("phone_verify.backends.twilio.TwilioBackend.send_sms")
+
+    response = client.post(reverse("phone-register"), {"phone_number": "+919876543210"})
+
+    assert response.status_code == 200
+    assert send_sms.call_args[0][0] == "+919876543210"
+
+
 def test_security_code_session_token_verification_api(client, backend):
     with override_settings(PHONE_VERIFICATION=backend):
         f.create_verification(

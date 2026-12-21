@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
 import pytest
+import requests
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
@@ -10,6 +11,8 @@ from django.utils.module_loading import import_string
 from conftest import sandbox_backends
 from phone_verify.backends import get_sms_backend
 from phone_verify.backends.base import BaseBackend
+from phone_verify.backends.nexmo import NexmoBackend
+from phone_verify.backends.twilio import TwilioBackend
 from phone_verify.models import SMSVerification
 from phone_verify.services import PhoneVerificationService
 
@@ -158,41 +161,35 @@ def test_base_backend_abstract_methods(mocker):
             getattr(cls_obj, method)(mocker.Mock(), mocker.Mock())
 
 
-@pytest.mark.parametrize("backend_path, provider", [
-    ("phone_verify.backends.twilio.SMSBackend", "Twilio"),
-    ("phone_verify.backends.nexmo.SMSBackend", "Nexmo"),
+@pytest.mark.parametrize("backend_path, cause", [
+    # A typo in the class name, with the provider SDK installed.
+    ("phone_verify.backends.twilio.TwilioBackendd", 'does not define a "TwilioBackendd" attribute'),
+    # A module that cannot be imported, which is also what a missing provider SDK looks like.
+    ("myproject.fake.CustomBackend", "No module named 'myproject'"),
 ])
-def test_missing_sms_provider_dependency_raises_runtime_error(backend_path, provider):
-    with override_settings(PHONE_VERIFICATION={
-        "BACKEND": backend_path,
-        "OPTIONS": {}
-    }):
-        with patch("phone_verify.backends.import_string", side_effect=ImportError("No module named")):
-            with pytest.raises(RuntimeError) as exc_info:
-                get_sms_backend("+1234567890")
-            assert str(exc_info.value) == (
-                f"{provider} backend is not installed. "
-                f"Please install '{provider.lower()}' to use this provider."
-            )
+def test_backend_import_error_names_the_path_and_the_cause(settings, backend_path, cause):
+    settings.PHONE_VERIFICATION = {"BACKEND": backend_path, "OPTIONS": {}}
 
-
-def test_custom_backend_import_error(settings, monkeypatch):
-    settings.PHONE_VERIFICATION = {
-        "BACKEND": "myproject.fake.CustomBackend",
-        "OPTIONS": {}
-    }
-
-    # Ensure import_string fails
-    monkeypatch.setattr(
-        "phone_verify.backends.import_string",
-        lambda path: (_ for _ in ()
-    ).throw(ImportError("Mocked ImportError")))
-
-    with pytest.raises(RuntimeError) as excinfo:
+    with pytest.raises(RuntimeError) as exc_info:
         get_sms_backend("+1234567890")
 
-    assert "Failed to import the specified backend" in str(excinfo.value)
-    assert "myproject.fake.CustomBackend" in str(excinfo.value)
+    assert str(exc_info.value).startswith(f"Could not import backend {backend_path!r}: ")
+    assert cause in str(exc_info.value)
+
+
+@pytest.mark.parametrize("backend_cls, options", [
+    (TwilioBackend, {"SID": "fake", "SECRET": "fake", "FROM": "+14755292729"}),
+    (NexmoBackend, {"KEY": "fake", "SECRET": "fake", "FROM": "+14755292729"}),
+])
+def test_provider_requests_have_a_timeout(mocker, backend_cls, options):
+    """Neither provider SDK sets a timeout of its own. A subclass can change the default."""
+    send = mocker.patch("requests.adapters.HTTPAdapter.send", side_effect=requests.ConnectionError)
+    patient = type("PatientBackend", (backend_cls,), {"request_timeout": 3})
+
+    for cls, timeout in ((backend_cls, BaseBackend.request_timeout), (patient, 3)):
+        with pytest.raises(requests.ConnectionError):
+            cls(**options).send_sms(PHONE_NUMBER, "Your code is 123456")
+        assert send.call_args.kwargs["timeout"] == timeout
 
 
 def test_brute_force_protection_max_attempts(client, mocker, backend):

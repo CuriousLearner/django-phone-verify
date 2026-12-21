@@ -3,6 +3,7 @@ from __future__ import absolute_import
 
 # Third Party Stuff
 from twilio.base.exceptions import TwilioRestException
+from twilio.http.http_client import TwilioHttpClient
 from twilio.rest import Client as TwilioRestClient
 
 # Local
@@ -18,7 +19,9 @@ class TwilioBackend(BaseBackend):
         self._secret = options.get("secret", None)  # auth_token
         self._from = options.get("from", None)
 
-        self.client = TwilioRestClient(self._sid, self._secret)
+        self.client = TwilioRestClient(
+            self._sid, self._secret, http_client=TwilioHttpClient(timeout=self.request_timeout)
+        )
         self.exception_class = TwilioRestException
 
     def send_sms(self, number, message):
