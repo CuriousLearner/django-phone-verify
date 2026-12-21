@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
 
-import importlib
 import warnings
 
 # Third Party Stuff
@@ -12,7 +11,6 @@ from nexmo.errors import ClientError, ServerError
 from twilio.base.exceptions import TwilioRestException
 
 # phone_verify Stuff
-import phone_verify.services
 from phone_verify.backends import get_sms_backend
 from phone_verify.backends.base import BaseBackend
 from phone_verify.constants import (
@@ -75,21 +73,19 @@ def test_exception_is_logged_when_raised(client, mocker, backend):
     }
 )
 def test_exception_is_raised_when_improper_settings(client):
-    with pytest.raises(ImproperlyConfigured) as exc:
+    # The missing names come from a set difference, so their order is not fixed.
+    with pytest.raises(
+        ImproperlyConfigured,
+        match=r"Please specify following settings in settings\.py: (OPTIONS, TOKEN_LENGTH|TOKEN_LENGTH, OPTIONS)$",
+    ):
         PhoneVerificationService(phone_number="+13478379634")
-        assert (
-            exc.info
-            == "Please specify following settings in settings.py: OPTIONS, TOKEN_LENGTH"
-        )
 
 
 def test_exception_is_raised_when_no_settings(client, backend):
     with override_settings(PHONE_VERIFICATION=backend):
         del settings.PHONE_VERIFICATION
-        with pytest.raises(ImproperlyConfigured) as exc:
-            importlib.reload(phone_verify.services)
+        with pytest.raises(ImproperlyConfigured, match="Please define PHONE_VERIFICATION in settings"):
             PhoneVerificationService(phone_number="+13478379634")
-            assert exc.info == "Please define PHONE_VERIFICATION in settings"
 
 
 def test_settings_validation_accepts_deprecated_expiration_time(backend):

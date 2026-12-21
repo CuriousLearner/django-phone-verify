@@ -95,12 +95,11 @@ def test_error_raised_when_no_backend_specified(client, backend):
         url = reverse("phone-register")
         phone_number = PHONE_NUMBER
         data = {"phone_number": phone_number}
-        with pytest.raises(ImproperlyConfigured) as exc:
+        with pytest.raises(
+            ImproperlyConfigured,
+            match="Please specify BACKEND in PHONE_VERIFICATION within your settings",
+        ):
             client.post(url, data)
-            assert (
-                exc.info
-                == "Please specify BACKEND in PHONE_VERIFICATION within your settings"
-            )
 
 
 def test_send_bulk_sms(client, mocker, backend):
@@ -177,7 +176,7 @@ def test_missing_sms_provider_dependency_raises_runtime_error(backend_path, prov
             )
 
 
-def test_custom_backend_import_error(monkeypatch):
+def test_custom_backend_import_error(settings, monkeypatch):
     settings.PHONE_VERIFICATION = {
         "BACKEND": "myproject.fake.CustomBackend",
         "OPTIONS": {}
