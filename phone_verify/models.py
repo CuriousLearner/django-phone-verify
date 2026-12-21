@@ -53,7 +53,8 @@ class SMSVerification(TimeStampedUUIDModel):
         indexes = [models.Index(fields=["phone_number"], name="sms_verification_phone_idx")]
 
     def __str__(self):
-        return "{}: {}".format(str(self.phone_number), self.security_code)
+        # Not the security code: this string ends up in admin pages and the admin log.
+        return str(self.phone_number)
 
     @property
     def is_expired(self):

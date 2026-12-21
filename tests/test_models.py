@@ -26,7 +26,7 @@ def test_create_sms_verification(client, mocker, backend):
         phone_number=PHONE_NUMBER,
         session_token=SESSION_TOKEN,
     )
-    assert str(sms_verification) == f"{PHONE_NUMBER}: {SECURITY_CODE}"
+    assert str(sms_verification) == PHONE_NUMBER
 
 
 def test_sms_verification_is_expired_false(backend):
