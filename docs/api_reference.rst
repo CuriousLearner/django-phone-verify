@@ -487,11 +487,13 @@ The Django admin interface provides an intuitive way to manage and monitor phone
 
 **Features:**
 
-- **List Display**: Shows ID, security code, phone number, verification status, validity status, failed attempts, and creation date
+- **List Display**: Shows ID, phone number, verification status, validity status, failed attempts, and creation date
 - **Is Valid**: Boolean indicator using Django's standard icons - green checkmark when valid, red X when expired
 - **Search**: Search by phone number
 - **Filters**: Filter by verification status and creation date
 - **Read-only Fields**: All fields are read-only to prevent accidental modifications
+- **No Secrets**: The security code and session token are not shown. Together they are all the ``verify`` endpoint asks for.
+  To read codes during development, use ``ConsoleBackend`` or a sandbox backend
 
 **Accessing the Admin:**
 
@@ -504,7 +506,6 @@ The Django admin interface provides an intuitive way to manage and monitor phone
 The admin list will show entries like:
 
 - **ID**: 550e8400-e29b-41d4-a716-446655440000
-- **Security Code**: 123456
 - **Phone Number**: +1234567890
 - **Is Verified**: ✓ (green checkmark)
 - **Is Valid**: ✓ (green checkmark - not expired) or ✗ (red X - expired)
