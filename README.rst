@@ -134,8 +134,8 @@ The router registers the ``phone`` prefix itself, so mounting at ``api/`` gives
         "TOKEN_LENGTH": 6,
         "MESSAGE": "Welcome to {app}! Please use security code {security_code} to proceed.",
         "APP_NAME": "Phone Verify",
-        "SECURITY_CODE_EXPIRATION_SECONDS": 3600,  # in seconds
-        "VERIFY_SECURITY_CODE_ONLY_ONCE": False,
+        "SECURITY_CODE_EXPIRATION_SECONDS": 600,  # in seconds
+        "VERIFY_SECURITY_CODE_ONLY_ONCE": True,
     }
 
 **For Nexmo (Vonage):**
@@ -153,8 +153,8 @@ The router registers the ``phone`` prefix itself, so mounting at ``api/`` gives
         "TOKEN_LENGTH": 6,
         "MESSAGE": "Welcome to {app}! Please use security code {security_code} to proceed.",
         "APP_NAME": "Phone Verify",
-        "SECURITY_CODE_EXPIRATION_SECONDS": 3600,
-        "VERIFY_SECURITY_CODE_ONLY_ONCE": False,
+        "SECURITY_CODE_EXPIRATION_SECONDS": 600,
+        "VERIFY_SECURITY_CODE_ONLY_ONCE": True,
     }
 
 Quick Start
