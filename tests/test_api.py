@@ -4,6 +4,7 @@ from datetime import timedelta
 # Third party stuff
 import pytest
 from django.apps import apps
+from django.db import connection
 from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -26,6 +27,27 @@ def test_package_urls_add_only_the_two_actions(client):
     """No API root view at the mount point, which would hide a project router's own."""
     assert client.get("/").status_code == 404
     assert client.post("/phone/register.json", {"phone_number": PHONE_NUMBER}).status_code == 404
+
+
+@pytest.mark.django_db(transaction=True)
+def test_failed_attempts_are_counted_with_atomic_requests(client, mocker):
+    """DRF rolls an atomic request back when the view raises, which would undo the count."""
+    mocker.patch.dict(connection.settings_dict, {"ATOMIC_REQUESTS": True})
+    f.create_verification(
+        security_code=SECURITY_CODE,
+        phone_number=PHONE_NUMBER,
+        session_token=SESSION_TOKEN,
+    )
+    url = reverse("phone-verify")
+    wrong = {"phone_number": PHONE_NUMBER, "security_code": "000000", "session_token": SESSION_TOKEN}
+
+    messages = [client.json.post(url, data=wrong).data["non_field_errors"][0] for _ in range(6)]
+
+    assert messages == ["Security code is not valid"] * 5 + [
+        "Too many failed verification attempts. Please request a new code."
+    ]
+    # The record is locked, so the right code is refused as well.
+    assert client.json.post(url, data=wrong | {"security_code": SECURITY_CODE}).status_code == 400
 
 
 def test_phone_registration_sends_message(client, mocker, backend):
