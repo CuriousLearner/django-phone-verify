@@ -2,7 +2,7 @@ from datetime import timedelta
 from io import StringIO
 
 import pytest
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 from django.test import override_settings
 from django.utils import timezone
 
@@ -36,6 +36,32 @@ def test_cleanup_phone_verifications_no_old_records(backend):
 
         assert "No verification records older than 30 days found" in out.getvalue()
         assert SMSVerification.objects.count() == 1
+
+
+@pytest.mark.parametrize("source", ["option", "setting"])
+def test_cleanup_phone_verifications_rejects_a_negative_retention(backend, source):
+    """A negative window puts the cutoff in the future, where it matches every record."""
+    backend_copy = backend.copy()
+    options = {}
+    if source == "option":
+        options["days"] = -1
+    else:
+        backend_copy["RECORD_RETENTION_DAYS"] = -1
+
+    with override_settings(PHONE_VERIFICATION=backend_copy):
+        f.create_verification(
+            security_code=SECURITY_CODE,
+            phone_number=PHONE_NUMBER,
+            session_token=SESSION_TOKEN,
+        )
+
+        with pytest.raises(CommandError, match="cannot be negative"):
+            call_command("cleanup_phone_verifications", **options)
+        assert SMSVerification.objects.count() == 1
+
+        # Zero is still allowed: it clears every record created before now.
+        call_command("cleanup_phone_verifications", days=0, stdout=StringIO())
+        assert SMSVerification.objects.count() == 0
 
 
 def test_cleanup_phone_verifications_deletes_old_records(backend):
