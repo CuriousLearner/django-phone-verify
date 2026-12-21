@@ -25,6 +25,12 @@ PHONE_NUMBER = "+13478379634"
 SESSION_TOKEN = "phone-auth-session-token"
 
 
+def test_package_urls_add_only_the_two_actions(client):
+    """No API root view at the mount point, which would hide a project router's own."""
+    assert client.get("/").status_code == 404
+    assert client.post("/phone/register.json", {"phone_number": PHONE_NUMBER}).status_code == 404
+
+
 def test_phone_registration_sends_message(client, mocker, backend):
     url = reverse("phone-register")
     phone_number = PHONE_NUMBER

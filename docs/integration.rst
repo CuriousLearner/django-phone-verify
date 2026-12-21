@@ -83,10 +83,12 @@ This method is ideal if your project uses APIs for registration.
 
 .. code-block:: python
 
-    from rest_framework.routers import DefaultRouter
+    from rest_framework.routers import SimpleRouter
     from yourapp.api import YourCustomViewSet
 
-    router = DefaultRouter(trailing_slash=False)
+    # SimpleRouter: DefaultRouter also adds format suffix routes such as
+    # /phone/register.json, which these actions do not accept
+    router = SimpleRouter(trailing_slash=False)
     router.register('phone', YourCustomViewSet, basename='phone')
     urlpatterns = router.urls
 

@@ -6,7 +6,7 @@ from abc import ABCMeta, abstractmethod
 # Third Party Stuff
 import jwt
 from django.conf import settings as django_settings
-from django.db import models
+from django.db import models, transaction
 from django.utils.crypto import get_random_string
 
 from ..constants import (
@@ -191,16 +191,24 @@ class BaseBackend(metaclass=ABCMeta):
         if stored_verification.is_expired:
             return stored_verification, self.SECURITY_CODE_EXPIRED
 
-        # check security_code is not verified
-        if stored_verification.is_verified and django_settings.PHONE_VERIFICATION.get(
-            "VERIFY_SECURITY_CODE_ONLY_ONCE"
-        ):
-            return stored_verification, self.SECURITY_CODE_VERIFIED
+        # One transaction, so a failure between the two writes does not use up a code that
+        # nobody got to use.
+        with transaction.atomic():
+            # check security_code is not verified
+            if django_settings.PHONE_VERIFICATION.get("VERIFY_SECURITY_CODE_ONLY_ONCE"):
+                # One conditional UPDATE both checks and claims the code, so parallel requests
+                # cannot all read is_verified as False before any of them sets it.
+                claimed = SMSVerification.objects.filter(
+                    pk=stored_verification.pk, is_verified=False
+                ).update(is_verified=True)
+                if not claimed:
+                    stored_verification.is_verified = True
+                    return stored_verification, self.SECURITY_CODE_VERIFIED
 
-        # mark security_code as verified
-        stored_verification.is_verified = True
-        stored_verification.failed_attempts = 0
-        stored_verification.save(update_fields=['is_verified', 'failed_attempts'])
+            # mark security_code as verified
+            stored_verification.is_verified = True
+            stored_verification.failed_attempts = 0
+            stored_verification.save(update_fields=['is_verified', 'failed_attempts'])
 
         return stored_verification, self.SECURITY_CODE_VALID
 

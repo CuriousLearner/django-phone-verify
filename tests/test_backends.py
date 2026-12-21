@@ -299,6 +299,115 @@ def test_interleaved_guesses_cannot_exceed_max_failed_attempts(backend):
         assert SMSVerification.objects.get(session_token=session_token).failed_attempts == 3
 
 
+def test_interleaved_requests_cannot_both_use_a_one_time_code(backend):
+    """Request B runs after request A found the code unused, just before A saves it as verified.
+
+    That is the last moment a parallel request could still see the code as unused.
+    """
+    if _get_backend_cls(backend) in sandbox_backends:
+        pytest.skip("A sandbox backend accepts its token any number of times")
+    backend["VERIFY_SECURITY_CODE_ONLY_ONCE"] = True
+    with override_settings(PHONE_VERIFICATION=backend):
+        request_a, request_b = get_sms_backend(PHONE_NUMBER), get_sms_backend(PHONE_NUMBER)
+        security_code, session_token = request_a.create_security_code_and_session_token(PHONE_NUMBER)
+
+        statuses = []
+        save = SMSVerification.save
+
+        def run_request_b_first(self, *args, **kwargs):
+            if not statuses:
+                statuses.append(None)  # Reserve the slot, so B's own save does not start a third request.
+                statuses[0] = request_b.validate_security_code(security_code, PHONE_NUMBER, session_token)[1]
+            return save(self, *args, **kwargs)
+
+        with patch.object(SMSVerification, "save", run_request_b_first):
+            statuses.append(request_a.validate_security_code(security_code, PHONE_NUMBER, session_token)[1])
+
+        assert statuses == [BaseBackend.SECURITY_CODE_VERIFIED, BaseBackend.SECURITY_CODE_VALID]
+
+
+def test_a_request_that_loses_a_one_time_code_reports_it_as_verified(backend):
+    """Request A loaded the record, then request B used the code before A got to it."""
+    if _get_backend_cls(backend) in sandbox_backends:
+        pytest.skip("A sandbox backend accepts its token any number of times")
+    backend["VERIFY_SECURITY_CODE_ONLY_ONCE"] = True
+    with override_settings(PHONE_VERIFICATION=backend):
+        request_a, request_b = get_sms_backend(PHONE_NUMBER), get_sms_backend(PHONE_NUMBER)
+        security_code, session_token = request_a.create_security_code_and_session_token(PHONE_NUMBER)
+        bypass_check = type(request_a)._should_bypass_code_check
+
+        def run_request_b_first(self, code):
+            if self is request_a:
+                request_b.validate_security_code(security_code, PHONE_NUMBER, session_token)
+            return bypass_check(self, code)
+
+        with patch.object(type(request_a), "_should_bypass_code_check", run_request_b_first):
+            verification, status = request_a.validate_security_code(security_code, PHONE_NUMBER, session_token)
+
+        assert status == BaseBackend.SECURITY_CODE_VERIFIED
+        assert verification.is_verified
+
+
+def test_a_failed_save_does_not_use_up_a_one_time_code(backend):
+    """Claiming the code and saving the record are one transaction."""
+    if _get_backend_cls(backend) in sandbox_backends:
+        pytest.skip("A sandbox backend accepts its token any number of times")
+    backend["VERIFY_SECURITY_CODE_ONLY_ONCE"] = True
+    with override_settings(PHONE_VERIFICATION=backend):
+        sms_backend = get_sms_backend(PHONE_NUMBER)
+        security_code, session_token = sms_backend.create_security_code_and_session_token(PHONE_NUMBER)
+
+        with patch.object(SMSVerification, "save", side_effect=RuntimeError("connection lost")):
+            with pytest.raises(RuntimeError):
+                sms_backend.validate_security_code(security_code, PHONE_NUMBER, session_token)
+
+        assert not SMSVerification.objects.get(session_token=session_token).is_verified
+        status = sms_backend.validate_security_code(security_code, PHONE_NUMBER, session_token)[1]
+        assert status == BaseBackend.SECURITY_CODE_VALID
+
+
+@pytest.mark.parametrize("only_once, second_status", [
+    (True, BaseBackend.SECURITY_CODE_VERIFIED),
+    (False, BaseBackend.SECURITY_CODE_VALID),
+])
+def test_a_code_is_marked_verified_and_reused_only_if_allowed(backend, only_once, second_status):
+    if _get_backend_cls(backend) in sandbox_backends:
+        pytest.skip("A sandbox backend accepts its token any number of times")
+    backend["VERIFY_SECURITY_CODE_ONLY_ONCE"] = only_once
+    with override_settings(PHONE_VERIFICATION=backend):
+        sms_backend = get_sms_backend(PHONE_NUMBER)
+        security_code, session_token = sms_backend.create_security_code_and_session_token(PHONE_NUMBER)
+
+        verification, first_status = sms_backend.validate_security_code(security_code, PHONE_NUMBER, session_token)
+        assert first_status == BaseBackend.SECURITY_CODE_VALID
+        assert verification.is_verified
+        assert SMSVerification.objects.get(session_token=session_token).is_verified
+
+        status = sms_backend.validate_security_code(security_code, PHONE_NUMBER, session_token)[1]
+        assert status == second_status
+
+
+def test_a_new_code_replaces_the_old_one_and_gets_its_own_session_token(backend):
+    with override_settings(PHONE_VERIFICATION=backend):
+        sms_backend = get_sms_backend(PHONE_NUMBER)
+        old_code, old_token = sms_backend.create_security_code_and_session_token(PHONE_NUMBER)
+        _, new_token = sms_backend.create_security_code_and_session_token(PHONE_NUMBER)
+
+        assert new_token != old_token
+        assert list(SMSVerification.objects.values_list("session_token", flat=True)) == [new_token]
+        # The old token no longer matches a record. The sandbox token skips that check.
+        if _get_backend_cls(backend) not in sandbox_backends:
+            status = sms_backend.validate_security_code(old_code, PHONE_NUMBER, old_token)[1]
+            assert status == BaseBackend.SESSION_TOKEN_INVALID
+
+
+def test_lookup_by_phone_number_uses_an_index():
+    """The unique index starts with the security code, so it cannot serve this lookup."""
+    lookup = SMSVerification.objects.filter(phone_number=PHONE_NUMBER, session_token=SESSION_TOKEN)
+
+    assert "sms_verification_phone_idx" in lookup.explain()
+
+
 def test_min_token_length_validation(backend):
     """Test that TOKEN_LENGTH cannot be less than MIN_TOKEN_LENGTH."""
     backend["TOKEN_LENGTH"] = 4

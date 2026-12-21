@@ -312,10 +312,12 @@ DRF ViewSet Not Found
 .. code-block:: python
 
     # urls.py
-    from rest_framework.routers import DefaultRouter
+    from rest_framework.routers import SimpleRouter
     from phone_verify.api import VerificationViewSet
 
-    router = DefaultRouter(trailing_slash=False)
+    # SimpleRouter: DefaultRouter also adds format suffix routes such as
+    # /phone/register.json, which these actions do not accept
+    router = SimpleRouter(trailing_slash=False)
     router.register('phone', VerificationViewSet, basename='phone')
 
     urlpatterns = [
@@ -409,13 +411,11 @@ Slow API Responses
           service = PhoneVerificationService(phone_number)
           service.send_verification(phone_number, security_code)
 
-2. **Database queries** - Apart from the primary key, the shipped migrations create only one
-   index: the unique constraint
-   on ``(security_code, phone_number, session_token)``. That leading column is the security
-   code, so the constraint cannot serve the hot-path lookup on ``(phone_number,
-   session_token)``, and the ``created_at`` column used by cleanup has no index at all. If the
-   ``sms_verification`` table is large enough for this to matter, add the indexes you need in
-   your own project's migrations
+2. **Database queries** - The lookup by phone number that every ``register`` and ``verify``
+   call makes is served by the ``sms_verification_phone_idx`` index, so run ``migrate`` after
+   upgrading. The ``created_at`` column used by cleanup has no index. If the
+   ``sms_verification`` table is large enough for that to matter, add one in your own
+   project's migrations
 
 3. **Network issues** - Check connectivity to your SMS provider
 
