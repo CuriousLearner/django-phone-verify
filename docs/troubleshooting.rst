@@ -327,12 +327,17 @@ Serializer Validation Fails Silently
 
 **Problem:** Validation errors not being shown to the user.
 
-**Solution:** Use ``raise_exception=True`` in your views:
+**Solution:** Check the result of ``is_valid()`` and return the errors:
 
 .. code-block:: python
 
     serializer = SMSVerificationSerializer(data=request.data)
-    serializer.is_valid(raise_exception=True)  # This will return 400 with error details
+    if not serializer.is_valid():
+        return Response(serializer.errors, status=400)
+
+Prefer this to ``raise_exception=True`` for this serializer. If your database has
+``ATOMIC_REQUESTS`` on, an exception rolls the request back, and the failed attempt count
+that locks a code after too many wrong guesses is rolled back with it.
 
 Testing Issues
 --------------

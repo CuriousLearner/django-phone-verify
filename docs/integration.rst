@@ -36,11 +36,15 @@ This method is ideal if your project uses APIs for registration.
             serializer_class=serializers.YourCustomSerializer,
         )
         def verify_and_register(self, request):
-            phone_serializer = phone_serializers.SMSVerificationSerializer(data=request.data)
-            phone_serializer.is_valid(raise_exception=True)
-
+            # Check the user fields first, so a typo in them does not use up a one-time code
             user_serializer = serializers.YourUserSerializer(data=request.data)
             user_serializer.is_valid(raise_exception=True)
+
+            # Returned, not raised: with ATOMIC_REQUESTS an exception would roll back the
+            # failed attempt count along with the rest of the request
+            phone_serializer = phone_serializers.SMSVerificationSerializer(data=request.data)
+            if not phone_serializer.is_valid():
+                return Response(phone_serializer.errors, status=400)
 
             user = services.create_user_account(**user_serializer.validated_data)
 
@@ -56,7 +60,7 @@ This method is ideal if your project uses APIs for registration.
     class YourUserSerializer(serializers.Serializer):
         username = serializers.CharField()
         email = serializers.EmailField()
-        password = serializers.CharField()
+        password = serializers.CharField(write_only=True)
 
     class YourCustomSerializer(YourUserSerializer, SMSVerificationSerializer):
         pass

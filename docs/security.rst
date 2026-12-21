@@ -49,6 +49,12 @@ The lockout is scoped to a single verification record. It does nothing about:
 
 Those need request rate limiting, which is your responsibility. Configure both.
 
+The counter is also a database write inside your request. If your database has
+``ATOMIC_REQUESTS`` on and a view of yours raises after a failed check, for example through
+``SMSVerificationSerializer(...).is_valid(raise_exception=True)``, the request is rolled back
+and the failed attempt is not counted. In your own views, return the serializer's errors
+instead of raising them, as the examples in :doc:`advanced_examples` do.
+
 Rate Limiting
 -------------
 
@@ -64,8 +70,9 @@ Without rate limiting on your endpoints, attackers can:
 Implementing Rate Limiting
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Whichever option you pick, back it with a cache that all your server processes share, such as
-Redis or Memcached. With a per-process cache, every worker keeps its own count.
+Whichever option you pick, back it with Redis or Memcached, shared by all your server
+processes. A per-process cache keeps a separate count in every worker, and Django's database
+and file caches neither count atomically nor keep the expiry of a counter.
 
 **Option 1: Django Ratelimit**
 
@@ -99,6 +106,9 @@ Apply rate limiting to your endpoints:
 
     # UserRateThrottle counts logged-in users by user ID and everyone else by IP.
     # Each throttle needs its own scope, or they all share one counter.
+    # Set REST_FRAMEWORK["NUM_PROXIES"] to the number of proxies in front of your app
+    # (0 if there are none). By default DRF takes the IP from the X-Forwarded-For
+    # header, which the client controls, so each made-up value gets its own allowance.
     class PhoneRegisterThrottle(UserRateThrottle):
         scope = 'phone_register'
         rate = '3/hour'
@@ -115,6 +125,9 @@ Apply rate limiting to your endpoints:
                 return [PhoneVerifyThrottle()]
             return super().get_throttles()
 
+DRF's throttles read the request history and write it back in two steps, so requests that
+arrive together can exceed the limit. Use option 1 or 3 where the limit has to hold.
+
 **Option 3: Phone Number-Based Rate Limiting**
 
 .. code-block:: python
@@ -122,12 +135,19 @@ Apply rate limiting to your endpoints:
     from django.core.cache import cache
     from rest_framework.decorators import action
     from rest_framework.exceptions import Throttled
+    from rest_framework.permissions import AllowAny
     from phone_verify.api import VerificationViewSet
     from phone_verify.serializers import PhoneSerializer
 
     class CustomVerificationViewSet(VerificationViewSet):
 
-        @action(detail=False, methods=['POST'])
+        # Redeclaring the action replaces its options, so repeat the library's
+        @action(
+            detail=False,
+            methods=['POST'],
+            permission_classes=[AllowAny],
+            serializer_class=PhoneSerializer,
+        )
         def register(self, request):
             serializer = PhoneSerializer(data=request.data)
             serializer.is_valid(raise_exception=True)
@@ -379,8 +399,8 @@ Don't reveal whether a phone number is registered:
     def register(self, request):
         phone = request.data['phone_number']
         if User.objects.filter(phone_number=phone).exists():
-            # A token in the usual format that matches no verification record
-            session_token = get_sms_backend(phone).generate_session_token(phone)
+            # A real verification record, so later requests behave the same, but no SMS
+            _, session_token = get_sms_backend(phone).create_security_code_and_session_token(phone)
         else:
             session_token = send_security_code_and_generate_session_token(phone)
         return Response({"session_token": session_token})

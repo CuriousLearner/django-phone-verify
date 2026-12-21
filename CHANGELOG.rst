@@ -8,6 +8,7 @@ Fixed
 """""
 - **Documentation**: The two-factor login, password reset and phone number change examples verified a code for whichever phone number the request sent. They now verify it against the number stored for the account, so a code sent to another phone is rejected. If you built on these examples, make the same change in your views.
 - **Documentation**: Corrected the rate limiting examples in the security guide. The ``django-ratelimit`` example failed on every request, the throttle classes shared one counter and skipped logged-in users, and the per-number example counted each spelling of a number separately.
+- **Documentation**: The examples return the errors of ``SMSVerificationSerializer`` instead of raising them with ``raise_exception=True``. If your database has ``ATOMIC_REQUESTS`` on, an exception rolls the request back, and the failed attempt count that locks a code is rolled back with it. If your own views raise on that serializer, change them the same way.
 - **Documentation**: The Celery example returns the session token in the response, the marketing example stores numbers in E.164, and the example settings use a 10 minute expiry with one-time codes, as the security guide recommends.
 
 [3.6.0] - 2026-12-20
