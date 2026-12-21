@@ -53,7 +53,9 @@ The counter is also a database write inside your request. If your database has
 ``ATOMIC_REQUESTS`` on and a view of yours raises after a failed check, for example through
 ``SMSVerificationSerializer(...).is_valid(raise_exception=True)``, the request is rolled back
 and the failed attempt is not counted. In your own views, return the serializer's errors
-instead of raising them, as the examples in :doc:`advanced_examples` do.
+instead of raising them, as the examples in :doc:`advanced_examples` do. The built-in
+``verify`` endpoint raises, so its route is exempt from ``ATOMIC_REQUESTS``, also when a
+subclass overrides ``verify``.
 
 Rate Limiting
 -------------
