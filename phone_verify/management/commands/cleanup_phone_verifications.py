@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 from django.conf import settings
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
 from phone_verify.constants import DEFAULT_RECORD_RETENTION_DAYS
@@ -34,6 +34,10 @@ class Command(BaseCommand):
             days = settings.PHONE_VERIFICATION.get(
                 "RECORD_RETENTION_DAYS", DEFAULT_RECORD_RETENTION_DAYS
             )
+
+        if days < 0:
+            # A negative window puts the cutoff in the future, where it matches every record.
+            raise CommandError("The retention period (--days or RECORD_RETENTION_DAYS) cannot be negative.")
 
         cutoff_date = timezone.now() - timedelta(days=days)
 
