@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 # Third Party Stuff
 from django.utils.translation import get_language_from_request
 from django.utils.translation import gettext as _

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Constants and default values for phone_verify.
 """

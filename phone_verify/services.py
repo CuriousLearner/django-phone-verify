@@ -1,6 +1,3 @@
-# -*- coding: utf-8 -*-
-from __future__ import absolute_import
-
 import logging
 
 # Third Party Stuff
@@ -16,7 +13,7 @@ from .constants import DEFAULT_MIN_TOKEN_LENGTH, DEFAULT_TOKEN_LENGTH
 logger = logging.getLogger(__name__)
 
 
-class PhoneVerificationService(object):
+class PhoneVerificationService:
 
     def __init__(self, phone_number, backend=None, language=None):
         try:

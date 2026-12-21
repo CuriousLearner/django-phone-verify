@@ -1,5 +1,6 @@
 [build-system]
-requires = ["setuptools>=77", "wheel", "setuptools_scm[toml]>=6.2"]
+# setuptools_scm is here for its file finder, which puts every git-tracked file in the sdist.
+requires = ["setuptools>=77", "setuptools_scm[toml]>=6.2"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -66,6 +67,10 @@ Funding = "https://github.com/sponsors/CuriousLearner"
 [tool.setuptools]
 include-package-data = true
 
+# Named here so that a wheel built from a tree without git metadata still gets them.
+[tool.setuptools.package-data]
+phone_verify = ["locale/*/LC_MESSAGES/*.po", "locale/*/LC_MESSAGES/*.mo"]
+
 [tool.setuptools.packages.find]
 include = ["phone_verify*"]
 exclude = ["tests*", "docs*"]
@@ -86,6 +91,7 @@ select = [
     'E',  # pycodestyle errors
     'F',  # pyflakes
     'I',  # iSort
+    'UP',  # pyupgrade
     'W',  # pycodestyle warnings
     'B9',
 ]

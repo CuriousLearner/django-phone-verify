@@ -4,9 +4,6 @@ django-phone-verify
 .. image:: https://github.com/CuriousLearner/django-phone-verify/actions/workflows/main.yml/badge.svg?branch=master
     :target: https://github.com/CuriousLearner/django-phone-verify/actions/workflows/main.yml
 
-.. image:: https://coveralls.io/repos/github/CuriousLearner/django-phone-verify/badge.svg?branch=master
-    :target: https://coveralls.io/github/CuriousLearner/django-phone-verify?branch=master
-
 .. image:: https://img.shields.io/pypi/l/django-phone-verify
     :target: https://pypi.python.org/pypi/django-phone-verify/
     :alt: License

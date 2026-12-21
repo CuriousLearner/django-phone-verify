@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 import secrets
 from abc import ABCMeta, abstractmethod
 

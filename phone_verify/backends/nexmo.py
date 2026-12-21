@@ -1,6 +1,3 @@
-# -*- coding: utf-8 -*-
-from __future__ import absolute_import
-
 # Third Party Stuff
 import nexmo
 from requests.adapters import HTTPAdapter
