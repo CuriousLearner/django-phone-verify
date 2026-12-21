@@ -49,6 +49,12 @@ The lockout is scoped to a single verification record. It does nothing about:
 
 Those need request rate limiting, which is your responsibility. Configure both.
 
+The counter is also a database write inside your request. If your database has
+``ATOMIC_REQUESTS`` on and a view of yours raises after a failed check, for example through
+``SMSVerificationSerializer(...).is_valid(raise_exception=True)``, the request is rolled back
+and the failed attempt is not counted. In your own views, return the serializer's errors
+instead of raising them, as the examples in :doc:`advanced_examples` do.
+
 Rate Limiting
 -------------
 
@@ -64,6 +70,10 @@ Without rate limiting on your endpoints, attackers can:
 Implementing Rate Limiting
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Whichever option you pick, back it with Redis or Memcached, shared by all your server
+processes. A per-process cache keeps a separate count in every worker, and Django's database
+and file caches neither count atomically nor keep the expiry of a counter.
+
 **Option 1: Django Ratelimit**
 
 Install the package:
@@ -76,34 +86,35 @@ Apply rate limiting to your endpoints:
 
 .. code-block:: python
 
+    from django.utils.decorators import method_decorator
     from django_ratelimit.decorators import ratelimit
-    from rest_framework.decorators import action
     from phone_verify.api import VerificationViewSet
 
+    # 3 code requests and 10 verification attempts per hour per IP; further requests get a 403.
+    # Behind a proxy, set RATELIMIT_IP_META_KEY so that 'ip' is the client's address.
+    @method_decorator(ratelimit(key='ip', rate='3/h', method='POST'), name='register')
+    @method_decorator(ratelimit(key='ip', rate='10/h', method='POST'), name='verify')
     class CustomVerificationViewSet(VerificationViewSet):
-
-        @ratelimit(key='ip', rate='3/h', method='POST')
-        @action(detail=False, methods=['POST'])
-        def register(self, request):
-            # Limit to 3 code requests per hour per IP
-            return super().register(request)
-
-        @ratelimit(key='ip', rate='10/h', method='POST')
-        @action(detail=False, methods=['POST'])
-        def verify(self, request):
-            # Limit to 10 verification attempts per hour per IP
-            return super().verify(request)
+        pass
 
 **Option 2: Django REST Framework Throttling**
 
 .. code-block:: python
 
-    from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
+    from rest_framework.throttling import UserRateThrottle
+    from phone_verify.api import VerificationViewSet
 
-    class PhoneRegisterThrottle(AnonRateThrottle):
+    # UserRateThrottle counts logged-in users by user ID and everyone else by IP.
+    # Each throttle needs its own scope, or they all share one counter.
+    # Set REST_FRAMEWORK["NUM_PROXIES"] to the number of proxies in front of your app
+    # (0 if there are none). By default DRF takes the IP from the X-Forwarded-For
+    # header, which the client controls, so each made-up value gets its own allowance.
+    class PhoneRegisterThrottle(UserRateThrottle):
+        scope = 'phone_register'
         rate = '3/hour'
 
-    class PhoneVerifyThrottle(AnonRateThrottle):
+    class PhoneVerifyThrottle(UserRateThrottle):
+        scope = 'phone_verify'
         rate = '10/hour'
 
     class CustomVerificationViewSet(VerificationViewSet):
@@ -114,28 +125,41 @@ Apply rate limiting to your endpoints:
                 return [PhoneVerifyThrottle()]
             return super().get_throttles()
 
+DRF's throttles read the request history and write it back in two steps, so requests that
+arrive together can exceed the limit. Use option 1 or 3 where the limit has to hold.
+
 **Option 3: Phone Number-Based Rate Limiting**
 
 .. code-block:: python
 
     from django.core.cache import cache
+    from rest_framework.decorators import action
     from rest_framework.exceptions import Throttled
+    from rest_framework.permissions import AllowAny
+    from phone_verify.api import VerificationViewSet
+    from phone_verify.serializers import PhoneSerializer
 
     class CustomVerificationViewSet(VerificationViewSet):
 
-        @action(detail=False, methods=['POST'])
+        # Redeclaring the action replaces its options, so repeat the library's
+        @action(
+            detail=False,
+            methods=['POST'],
+            permission_classes=[AllowAny],
+            serializer_class=PhoneSerializer,
+        )
         def register(self, request):
-            phone_number = request.data.get('phone_number')
+            serializer = PhoneSerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
 
-            # Check rate limit
+            # Key on the parsed number: "+1 347 837 9634" and "+13478379634" are one phone
+            phone_number = serializer.validated_data['phone_number'].as_e164
             key = f"phone_verify:{phone_number}:register"
-            attempts = cache.get(key, 0)
 
-            if attempts >= 3:
+            # add() starts the one hour window; incr() counts without a read-then-write gap
+            cache.add(key, 0, timeout=3600)
+            if cache.incr(key) > 3:
                 raise Throttled(detail="Too many requests. Try again later.")
-
-            # Increment counter
-            cache.set(key, attempts + 1, timeout=3600)  # 1 hour
 
             return super().register(request)
 
@@ -371,13 +395,15 @@ Don't reveal whether a phone number is registered:
         # Send code
         ...
 
-    # ✅ GOOD - Always send code (or pretend to)
+    # ✅ GOOD - Same response either way, but only send SMS if not registered
     def register(self, request):
         phone = request.data['phone_number']
-        # Always return success, but only send SMS if not registered
-        if not User.objects.filter(phone_number=phone).exists():
-            send_security_code_and_generate_session_token(phone)
-        return Response({"message": "If this number is valid, you'll receive a code"})
+        if User.objects.filter(phone_number=phone).exists():
+            # A real verification record, so later requests behave the same, but no SMS
+            _, session_token = get_sms_backend(phone).create_security_code_and_session_token(phone)
+        else:
+            session_token = send_security_code_and_generate_session_token(phone)
+        return Response({"session_token": session_token})
 
 Message Content Security
 -------------------------
@@ -544,13 +570,11 @@ Prevent SMS Spam
     def check_global_rate_limit():
         """Prevent application-wide SMS abuse"""
         key = "global_sms_count"
-        count = cache.get(key, 0)
 
         # Max 1000 SMS per hour across the application
-        if count >= 1000:
+        cache.add(key, 0, timeout=3600)
+        if cache.incr(key) > 1000:
             raise Exception("Global SMS limit reached. Possible abuse.")
-
-        cache.set(key, count + 1, timeout=3600)
 
 International Numbers
 ^^^^^^^^^^^^^^^^^^^^^

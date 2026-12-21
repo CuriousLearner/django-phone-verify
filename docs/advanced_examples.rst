@@ -5,6 +5,22 @@ Advanced Examples
 
 This guide provides real-world examples and use cases for ``django-phone-verify`` beyond basic registration.
 
+.. warning::
+
+   When a flow acts on an existing account (login, password reset, phone number change), verify
+   the code against the number your server holds for that account, as the examples below do.
+   Never read the number to verify from the request: anyone can get a valid code and session
+   token for their own phone.
+
+   The examples look accounts up by phone number in E.164 form (``+13478379634``), so they
+   expect your user model to store numbers that way, as ``PhoneNumberField`` from
+   ``django-phonenumber-field`` does.
+
+   They also return the errors of ``SMSVerificationSerializer`` instead of raising them with
+   ``raise_exception=True``. If your database has ``ATOMIC_REQUESTS`` on, an exception rolls
+   back everything the request wrote, including the failed attempt count that locks a code
+   after too many wrong guesses.
+
 Two-Factor Authentication (2FA)
 --------------------------------
 
@@ -16,14 +32,19 @@ Backend Implementation
 .. code-block:: python
 
     # myapp/views.py
-    from django.contrib.auth import authenticate
+    from django.contrib.auth import authenticate, get_user_model
+    from rest_framework import status, viewsets
+    from rest_framework.authtoken.models import Token
     from rest_framework.decorators import action
+    from rest_framework.permissions import AllowAny
     from rest_framework.response import Response
-    from rest_framework import status
-    from phone_verify.api import VerificationViewSet
+    from phone_verify.serializers import SMSVerificationSerializer
     from phone_verify.services import send_security_code_and_generate_session_token
 
-    class TwoFactorViewSet(VerificationViewSet):
+    User = get_user_model()
+
+    class TwoFactorViewSet(viewsets.ViewSet):
+        permission_classes = [AllowAny]
 
         @action(detail=False, methods=['POST'])
         def login_step1(self, request):
@@ -50,40 +71,42 @@ Backend Implementation
                 str(user.phone_number)
             )
 
-            # Store user ID in session token (for step 2)
+            # Store user ID in the session (for step 2)
             request.session['pending_2fa_user_id'] = user.id
 
             return Response({
                 "message": "Verification code sent",
-                "session_token": session_token,
-                "phone_number": str(user.phone_number)
+                "session_token": session_token
             })
 
         @action(detail=False, methods=['POST'])
         def login_step2(self, request):
             """Step 2: Verify phone code and complete login"""
-            from phone_verify.serializers import SMSVerificationSerializer
-            from rest_framework.authtoken.models import Token
-
-            # Verify the code
-            serializer = SMSVerificationSerializer(data=request.data)
-            serializer.is_valid(raise_exception=True)
-
             # Get user from session
-            user_id = request.session.get('pending_2fa_user_id')
-            if not user_id:
+            user = User.objects.filter(
+                id=request.session.get('pending_2fa_user_id')
+            ).first()
+            if user is None:
                 return Response(
                     {"error": "Invalid session"},
                     status=status.HTTP_400_BAD_REQUEST
                 )
 
-            user = User.objects.get(id=user_id)
-
-            # Create auth token
-            token, _ = Token.objects.get_or_create(user=user)
+            # Verify the code against the account's own number, never a number
+            # sent in the request
+            serializer = SMSVerificationSerializer(data={
+                'phone_number': str(user.phone_number),
+                'security_code': request.data.get('security_code'),
+                'session_token': request.data.get('session_token'),
+            })
+            if not serializer.is_valid():
+                return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
             # Clean up session
             del request.session['pending_2fa_user_id']
+
+            # Create auth token
+            token, _ = Token.objects.get_or_create(user=user)
 
             return Response({
                 "token": token.key,
@@ -109,7 +132,6 @@ Frontend Flow
         if (response.ok) {
             // Store session token for step 2
             sessionStorage.setItem('2fa_session_token', data.session_token);
-            sessionStorage.setItem('2fa_phone', data.phone_number);
             return true;
         }
         return false;
@@ -118,13 +140,11 @@ Frontend Flow
     // Step 2: Phone Verification
     async function loginStep2(securityCode) {
         const sessionToken = sessionStorage.getItem('2fa_session_token');
-        const phoneNumber = sessionStorage.getItem('2fa_phone');
 
         const response = await fetch('/api/auth/login_step2', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({
-                phone_number: phoneNumber,
                 security_code: securityCode,
                 session_token: sessionToken
             })
@@ -136,7 +156,6 @@ Frontend Flow
             // Store auth token
             localStorage.setItem('auth_token', data.token);
             sessionStorage.removeItem('2fa_session_token');
-            sessionStorage.removeItem('2fa_phone');
             return true;
         }
         return false;
@@ -154,28 +173,35 @@ Implementation
 
     # myapp/views.py
     from django.contrib.auth import get_user_model
+    from rest_framework import viewsets
     from rest_framework.decorators import action
+    from rest_framework.permissions import AllowAny
     from rest_framework.response import Response
-    from phone_verify.api import VerificationViewSet
+    from phone_verify.backends import get_sms_backend
+    from phone_verify.serializers import PhoneSerializer, SMSVerificationSerializer
     from phone_verify.services import send_security_code_and_generate_session_token
 
     User = get_user_model()
 
-    class PasswordResetViewSet(VerificationViewSet):
+    class PasswordResetViewSet(viewsets.ViewSet):
+        permission_classes = [AllowAny]
 
         @action(detail=False, methods=['POST'])
         def request_reset(self, request):
             """Step 1: Request password reset via phone"""
-            phone_number = request.data.get('phone_number')
+            serializer = PhoneSerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            phone_number = serializer.validated_data['phone_number'].as_e164
 
-            # Find user by phone (don't reveal if exists)
-            try:
-                user = User.objects.get(phone_number=phone_number)
+            # Don't reveal whether the number is registered. An unknown number gets the
+            # same response and a real verification record, but no SMS
+            if User.objects.filter(phone_number=phone_number).exists():
                 session_token = send_security_code_and_generate_session_token(phone_number)
-                request.session['reset_user_id'] = user.id
-            except User.DoesNotExist:
-                # Still return success to avoid enumeration
-                session_token = "fake_token"
+            else:
+                backend = get_sms_backend(phone_number)
+                _, session_token = backend.create_security_code_and_session_token(phone_number)
+
+            request.session['reset_phone_number'] = phone_number
 
             return Response({
                 "message": "If this phone number is registered, a code was sent",
@@ -185,36 +211,37 @@ Implementation
         @action(detail=False, methods=['POST'])
         def verify_and_reset(self, request):
             """Step 2: Verify code and set new password"""
-            from phone_verify.serializers import SMSVerificationSerializer
-
-            # Verify code
-            serializer = SMSVerificationSerializer(data=request.data)
-            serializer.is_valid(raise_exception=True)
-
-            # Get user
-            user_id = request.session.get('reset_user_id')
-            if not user_id:
-                return Response(
-                    {"error": "Invalid session"},
-                    status=400
-                )
-
-            user = User.objects.get(id=user_id)
-
-            # Set new password
             new_password = request.data.get('new_password')
-            if not new_password or len(new_password) < 8:
+            if not isinstance(new_password, str) or len(new_password) < 8:
                 return Response(
                     {"error": "Password must be at least 8 characters"},
                     status=400
                 )
 
+            # Verify the code against the number from step 1, never a number sent
+            # in this request
+            serializer = SMSVerificationSerializer(data={
+                'phone_number': request.session.get('reset_phone_number'),
+                'security_code': request.data.get('security_code'),
+                'session_token': request.data.get('session_token'),
+            })
+            if not serializer.is_valid():
+                return Response(serializer.errors, status=400)
+
+            user = User.objects.filter(
+                phone_number=request.session.pop('reset_phone_number')
+            ).first()
+            if user is None:
+                return Response({"error": "Security code is not valid"}, status=400)
+
             user.set_password(new_password)
             user.save()
 
-            del request.session['reset_user_id']
-
             return Response({"message": "Password reset successful"})
+
+Sending the SMS inside the request still makes the response slower for a registered number.
+If that difference matters to you, send it from a task queue, as shown under
+`Async/Celery Integration`_.
 
 Marketing Opt-In / SMS Campaigns
 ---------------------------------
@@ -241,18 +268,27 @@ Implementation
 .. code-block:: python
 
     # myapp/views.py
+    from rest_framework import viewsets
     from rest_framework.decorators import action
+    from rest_framework.permissions import AllowAny
     from rest_framework.response import Response
-    from phone_verify.api import VerificationViewSet
+    from phone_verify.serializers import PhoneSerializer, SMSVerificationSerializer
     from phone_verify.services import send_security_code_and_generate_session_token
     from .models import MarketingSubscriber
 
-    class MarketingOptInViewSet(VerificationViewSet):
+    def parse_phone(request):
+        """Validate the number and return it in E.164, so one phone has one spelling"""
+        serializer = PhoneSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return serializer.validated_data['phone_number'].as_e164
+
+    class MarketingOptInViewSet(viewsets.ViewSet):
+        permission_classes = [AllowAny]
 
         @action(detail=False, methods=['POST'])
         def subscribe(self, request):
             """Step 1: Request to subscribe to marketing"""
-            phone_number = request.data.get('phone_number')
+            phone_number = parse_phone(request)
             preferences = request.data.get('preferences', {})
 
             # Create or update subscriber (unverified)
@@ -262,7 +298,9 @@ Implementation
             )
 
             if not created:
+                # New preferences count only once the new code is confirmed
                 subscriber.preferences = preferences
+                subscriber.is_verified = False
                 subscriber.save()
 
             # Send verification
@@ -276,13 +314,12 @@ Implementation
         @action(detail=False, methods=['POST'])
         def confirm_subscription(self, request):
             """Step 2: Verify code and complete subscription"""
-            from phone_verify.serializers import SMSVerificationSerializer
-
             # Verify code
             serializer = SMSVerificationSerializer(data=request.data)
-            serializer.is_valid(raise_exception=True)
+            if not serializer.is_valid():
+                return Response(serializer.errors, status=400)
 
-            phone_number = serializer.validated_data['phone_number']
+            phone_number = serializer.validated_data['phone_number'].as_e164
 
             # Mark subscriber as verified
             subscriber = MarketingSubscriber.objects.get(phone_number=phone_number)
@@ -297,9 +334,7 @@ Implementation
         @action(detail=False, methods=['POST'])
         def unsubscribe(self, request):
             """Unsubscribe from marketing"""
-            phone_number = request.data.get('phone_number')
-
-            MarketingSubscriber.objects.filter(phone_number=phone_number).delete()
+            MarketingSubscriber.objects.filter(phone_number=parse_phone(request)).delete()
 
             return Response({"message": "Unsubscribed successfully"})
 
@@ -389,57 +424,59 @@ Implementation
 
     # myapp/tasks.py
     from celery import shared_task
+    from phone_verify.models import SMSVerification
     from phone_verify.services import PhoneVerificationService
-    from phone_verify.backends import get_sms_backend
 
     @shared_task
-    def send_verification_async(phone_number):
-        """Send verification code asynchronously"""
-        backend = get_sms_backend(phone_number=phone_number)
-
-        security_code, session_token = backend.create_security_code_and_session_token(
-            phone_number
-        )
+    def send_verification_async(phone_number, session_token):
+        """Send the stored security code by SMS, outside the request"""
+        verification = SMSVerification.objects.filter(
+            phone_number=phone_number, session_token=session_token
+        ).first()
+        if verification is None:
+            return  # A newer request for this number replaced the code
 
         service = PhoneVerificationService(phone_number=phone_number)
-
-        try:
-            service.send_verification(phone_number, security_code)
-        except Exception as e:
-            # Log error but don't fail - user can retry
-            import logging
-            logging.error(f"Failed to send SMS to {phone_number}: {e}")
-
-        return session_token
+        service.send_verification(phone_number, verification.security_code)
 
 .. code-block:: python
 
     # myapp/views.py
+    from django.db import transaction
     from rest_framework.decorators import action
+    from rest_framework.permissions import AllowAny
     from rest_framework.response import Response
     from phone_verify.api import VerificationViewSet
+    from phone_verify.backends import get_sms_backend
+    from phone_verify.serializers import PhoneSerializer
     from .tasks import send_verification_async
 
     class AsyncVerificationViewSet(VerificationViewSet):
 
-        @action(detail=False, methods=['POST'])
+        @action(
+            detail=False,
+            methods=['POST'],
+            permission_classes=[AllowAny],
+            serializer_class=PhoneSerializer,
+        )
         def register(self, request):
             """Send verification code asynchronously"""
-            phone_number = request.data.get('phone_number')
-
             # Validate phone number first
-            from phone_verify.serializers import PhoneSerializer
             serializer = PhoneSerializer(data=request.data)
             serializer.is_valid(raise_exception=True)
+            phone_number = serializer.validated_data['phone_number'].as_e164
 
-            # Send async
-            task = send_verification_async.delay(str(serializer.validated_data['phone_number']))
+            # Create the code and session token now, so the response carries the token
+            backend = get_sms_backend(phone_number=phone_number)
+            _, session_token = backend.create_security_code_and_session_token(phone_number)
+
+            # Queue the SMS once the new code is committed
+            transaction.on_commit(
+                lambda: send_verification_async.delay(phone_number, session_token)
+            )
 
             # Return immediately
-            return Response({
-                "message": "Verification code will be sent shortly",
-                "task_id": task.id  # Optional: for checking status
-            })
+            return Response({"session_token": session_token})
 
 Custom Message Per Context
 ---------------------------
@@ -744,24 +781,29 @@ Implementation
 .. code-block:: python
 
     # myapp/views.py
+    from django.contrib.auth import get_user_model
+    from rest_framework import viewsets
     from rest_framework.decorators import action
     from rest_framework.response import Response
     from rest_framework.permissions import IsAuthenticated
-    from phone_verify.api import VerificationViewSet
+    from phone_verify.serializers import PhoneSerializer, SMSVerificationSerializer
     from phone_verify.services import send_security_code_and_generate_session_token
 
-    class PhoneUpdateViewSet(VerificationViewSet):
+    User = get_user_model()
+
+    class PhoneUpdateViewSet(viewsets.ViewSet):
         permission_classes = [IsAuthenticated]
 
         @action(detail=False, methods=['POST'])
         def request_change(self, request):
             """Step 1: Request phone number change"""
-            new_phone = request.data.get('new_phone_number')
+            serializer = PhoneSerializer(
+                data={'phone_number': request.data.get('new_phone_number')}
+            )
+            serializer.is_valid(raise_exception=True)
+            new_phone = serializer.validated_data['phone_number'].as_e164
 
             # Validate new phone is not already in use
-            from django.contrib.auth import get_user_model
-            User = get_user_model()
-
             if User.objects.filter(phone_number=new_phone).exists():
                 return Response(
                     {"error": "Phone number already in use"},
@@ -785,16 +827,20 @@ Implementation
         @action(detail=False, methods=['POST'])
         def confirm_change(self, request):
             """Step 2: Verify code and update phone"""
-            from phone_verify.serializers import SMSVerificationSerializer
-
-            # Verify code
-            serializer = SMSVerificationSerializer(data=request.data)
-            serializer.is_valid(raise_exception=True)
-
             # Get pending change
             pending = request.session.get('pending_phone_change')
             if not pending or pending['user_id'] != request.user.id:
                 return Response({"error": "Invalid session"}, status=400)
+
+            # Verify the code against the number stored in step 1, never a number
+            # sent in the request
+            serializer = SMSVerificationSerializer(data={
+                'phone_number': pending['new_phone'],
+                'security_code': request.data.get('security_code'),
+                'session_token': request.data.get('session_token'),
+            })
+            if not serializer.is_valid():
+                return Response(serializer.errors, status=400)
 
             # Update user's phone
             request.user.phone_number = pending['new_phone']
@@ -804,7 +850,7 @@ Implementation
 
             return Response({
                 "message": "Phone number updated successfully",
-                "new_phone": request.user.phone_number
+                "new_phone": pending['new_phone']
             })
 
 See Also

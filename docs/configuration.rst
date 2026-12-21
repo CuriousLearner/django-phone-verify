@@ -18,8 +18,8 @@ All configuration is defined in a single dictionary called ``PHONE_VERIFICATION`
         "TOKEN_LENGTH": 6,
         "MESSAGE": "Your code is {security_code}",
         "APP_NAME": "MyApp",
-        "SECURITY_CODE_EXPIRATION_SECONDS": 3600,
-        "VERIFY_SECURITY_CODE_ONLY_ONCE": False,
+        "SECURITY_CODE_EXPIRATION_SECONDS": 600,
+        "VERIFY_SECURITY_CODE_ONLY_ONCE": True,
     }
 
 Required Settings

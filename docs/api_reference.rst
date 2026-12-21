@@ -392,7 +392,12 @@ SMSVerificationSerializer
           "security_code": "123456",
           "session_token": "eyJ0eXAi..."
       })
-      serializer.is_valid(raise_exception=True)
+      if not serializer.is_valid():
+          return Response(serializer.errors, status=400)
+
+   Return the errors rather than raising them with ``raise_exception=True``. If your database
+   has ``ATOMIC_REQUESTS`` on, an exception rolls the request back, and the failed attempt
+   count is rolled back with it.
 
 ViewSets
 --------
