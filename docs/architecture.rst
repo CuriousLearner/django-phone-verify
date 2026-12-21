@@ -279,6 +279,8 @@ One-Time Use
 ^^^^^^^^^^^^
 
 When ``VERIFY_SECURITY_CODE_ONLY_ONCE`` is True, codes can only be used once, even if not expired.
+The code is claimed by a single ``UPDATE`` that only matches while the record is unverified, so
+of several parallel requests with the right code, exactly one succeeds.
 
 This prevents code reuse attacks.
 
@@ -302,6 +304,9 @@ The ``sms_verification`` table structure:
         CONSTRAINT unique_code_phone_session
             UNIQUE (security_code, phone_number, session_token)
     );
+
+    -- Serves the lookup by phone number that every register and verify call makes
+    CREATE INDEX sms_verification_phone_idx ON sms_verification (phone_number);
 
 Configuration Flow
 ------------------

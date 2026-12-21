@@ -1,6 +1,7 @@
 from datetime import timedelta
 
 import pytest
+from django.core.management import call_command
 from django.test import override_settings
 from django.utils import timezone
 from freezegun import freeze_time
@@ -12,6 +13,11 @@ pytestmark = pytest.mark.django_db
 SECURITY_CODE = "123456"
 PHONE_NUMBER = "+13478379634"
 SESSION_TOKEN = "phone-auth-session-token"
+
+
+def test_migrations_match_the_models():
+    """makemigrations --check exits with an error when a model change has no migration."""
+    call_command("makemigrations", "phone_verify", "--check", "--dry-run", verbosity=0)
 
 
 def test_create_sms_verification(client, mocker, backend):
