@@ -159,7 +159,8 @@ Create a ``.env`` file in your project root (and add it to ``.gitignore``):
     TWILIO_AUTH_TOKEN=your_auth_token_here
     TWILIO_PHONE_NUMBER=+1234567890
 
-Load environment variables in your ``settings.py``:
+Load environment variables in your ``settings.py``, for example with ``python-dotenv``
+(``pip install python-dotenv``):
 
 .. code-block:: python
 

@@ -45,7 +45,6 @@ classifiers = [
 dependencies = [
     "django>=5.2",
     "djangorestframework>=3.16.0",
-    "PyJWT>=2.6.0",
     "python-dotenv>=0.21.1",
     "phonenumberslite>=9.0.1",
     "django-phonenumber-field>=8.1.0",

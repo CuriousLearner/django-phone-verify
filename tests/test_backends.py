@@ -401,6 +401,11 @@ def test_a_new_code_replaces_the_old_one_and_gets_its_own_session_token(backend)
             assert status == BaseBackend.SESSION_TOKEN_INVALID
 
 
+def test_session_token_is_32_random_bytes():
+    # 32 bytes are 43 URL-safe characters.
+    assert len(BaseBackend.generate_session_token(PHONE_NUMBER)) == 43
+
+
 def test_lookup_by_phone_number_uses_an_index():
     """The unique index starts with the security code, so it cannot serve this lookup."""
     lookup = SMSVerification.objects.filter(phone_number=PHONE_NUMBER, session_token=SESSION_TOKEN)

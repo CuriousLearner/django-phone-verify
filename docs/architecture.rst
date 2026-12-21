@@ -147,8 +147,7 @@ Step 2: Verify Security Code
 1. User submits security code + session token from Step 1
 2. Application calls ``verify_security_code(phone_number, code, session_token)``
 3. The backend queries for the ``SMSVerification`` row matching both ``phone_number`` and
-   ``session_token``. The session token is used as an opaque lookup key here; it is never
-   decoded, and no signature check is performed. No matching row means
+   ``session_token``. The session token is an opaque lookup key. No matching row means
    ``SESSION_TOKEN_INVALID``
 4. Backend validates, in order:
 
@@ -233,21 +232,17 @@ Security Features
 Session Tokens
 ^^^^^^^^^^^^^^
 
-``generate_session_token()`` builds the token with ``jwt.encode()`` over a payload of:
-
-- **phone_number**: The phone being verified
-- **nonce**: Random value, so two tokens for the same number never collide
+``generate_session_token()`` returns 32 random bytes from Python's ``secrets`` module, as a
+43-character URL-safe string. The token carries no data.
 
 Understand what this does and does not give you:
 
 - It is stored verbatim on the ``SMSVerification`` row and matched as a plain string at verify
-  time. The package calls ``jwt.encode()`` and never ``jwt.decode()``, so the token is an
-  opaque signed string used as a lookup key, not a set of claims the library reads back
-- Because the signature is never checked, a tampered token does not fail validation, it simply
-  fails to match any stored row and returns ``SESSION_TOKEN_INVALID``
-- The payload carries no ``iat`` or ``exp``, and the token has no independent expiry. What
-  expires is the ``SMSVerification`` record, governed by
+  time. A token that matches no stored row returns ``SESSION_TOKEN_INVALID``
+- It has no expiry of its own. What expires is the ``SMSVerification`` record, governed by
   ``SECURITY_CODE_EXPIRATION_SECONDS`` and measured from the row's ``created_at``
+- Earlier releases returned a JWT here, which the library never decoded. Tokens issued before
+  an upgrade keep working, because both kinds are compared as plain strings
 - It is a **bearer value**. Anyone holding it can attempt the verify step for that phone
   number, so treat it like a short-lived credential: send it over HTTPS only, and keep it out
   of URLs, logs and client-side storage that outlives the flow
@@ -356,7 +351,7 @@ Bottlenecks
 
 1. **SMS API calls** - Typically 100-500ms per SMS
 2. **Database writes** - Usually fast (<10ms) but can be a bottleneck at scale
-3. **Session token generation** - Minimal overhead (<1ms); there is no decode step at verify time
+3. **Session token generation** - Minimal overhead (<1ms)
 
 Optimizations
 ^^^^^^^^^^^^^

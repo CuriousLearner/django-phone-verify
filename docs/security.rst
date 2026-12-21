@@ -322,25 +322,16 @@ Set the retention window in settings and schedule the command with cron or Celer
 Session Token Security
 ^^^^^^^^^^^^^^^^^^^^^^^
 
-Session tokens are produced with ``jwt.encode()`` over Django's ``SECRET_KEY``, but the library
-never decodes or signature-checks them. A token is matched as a plain string against the
-``session_token`` column, so treat it as an opaque bearer value rather than a verified
-credential:
+Session tokens are 32 random bytes from Python's ``secrets`` module. A token is matched as a
+plain string against the ``session_token`` column, so treat it as an opaque bearer value:
 
 1. **Don't expose session tokens** in URLs, logs, or client storage that outlives the flow.
    Anyone holding one can attempt the verify step for that phone number
-2. **Use a long, random SECRET_KEY** (at least 50 characters), so tokens are unguessable
-3. **Serve the endpoints over HTTPS only**, since the token travels in both responses and
+2. **Serve the endpoints over HTTPS only**, since the token travels in both responses and
    requests
-4. Note that rotating ``SECRET_KEY`` does **not** invalidate outstanding session tokens; they
-   are already stored in the database and are compared by value. Clearing them means deleting
-   the rows, which ``cleanup_phone_verifications`` does on your retention schedule
-
-.. code-block:: python
-
-    # Generate a secure SECRET_KEY
-    from django.core.management.utils import get_random_secret_key
-    print(get_random_secret_key())
+3. Tokens do not depend on ``SECRET_KEY``, so rotating it does not invalidate them. Clearing
+   them means deleting the rows, which ``cleanup_phone_verifications`` does on your retention
+   schedule
 
 Phone Number Privacy
 --------------------
