@@ -38,6 +38,10 @@ Fixed
 - **Documentation**: The README, the getting started page and the guides say that both endpoints need rate limiting before you go live. The security guide recommends a ``verify`` limit per IP address, because a limit per phone number lets a stranger use up the owner's attempts.
 - **Documentation**: The sign-up and password reset examples run your ``AUTH_PASSWORD_VALIDATORS``. The forms example no longer puts the phone number in the URL, and the fallback example masks it in the log.
 - **Documentation**: The security guide shows how to keep codes and phone numbers out of Sentry. Its example for hiding registered numbers no longer removes the ``register`` route, and nobody can guess the code of a number that gets no SMS.
+- **Documentation**: The security guide shows how to route its rate limiting examples. With ``include('phone_verify.urls')`` still in your ``urls.py``, requests can reach the endpoints without a limit. If you use one of the examples, call ``register`` more often than the limit allows and check that it is refused.
+- **Documentation**: The README and the integration guide say that the answer of ``verify`` tells your own views nothing, so check the code in the request that uses the number. The sign-up examples save the verified number and refuse one that already has an account.
+- **Documentation**: The password reset example warns that the phone alone is enough to take over an account. It no longer sets a password on an account that never had one, such as one with social login.
+- **Documentation**: The FAQ sends every number a code of its own. Its bulk example sent one shared code and stored no record of it.
 
 [4.0.0] - 2026-12-22
 ^^^^^^^^^^^^^^^^^^^^

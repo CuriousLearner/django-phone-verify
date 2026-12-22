@@ -112,7 +112,8 @@ We recommend **300-600 seconds (5-10 minutes)**. This balances security and user
 
 **Yes, for high-security applications.** This ensures codes can only be used once, even if they haven't expired.
 
-For low-risk use cases (e.g., marketing opt-in), you can set it to ``False`` to allow retry attempts.
+For low-risk use cases (e.g., marketing opt-in), you can set it to ``False``. A code then works
+again until it expires.
 
 **Q: How do I handle GDPR/privacy compliance?**
 
@@ -151,6 +152,7 @@ Override ``generate_message()`` in your backend to create context-aware messages
 
     class CustomBackend(TwilioBackend):
         def generate_message(self, security_code, context=None):
+            # Strip text from a user first, see "Prevent Message Injection" in the security guide
             username = context.get('username', 'User') if context else 'User'
             return f"Hi {username}, your code is {security_code}."
 
@@ -304,16 +306,19 @@ Not directly, but you can create a wrapper backend that routes to different prov
 
 **Q: How do I send bulk verification SMS?**
 
-Use the ``send_bulk_sms()`` method in your backend:
+Call the service once per number, so that each one gets its own code and session token:
 
 .. code-block:: python
 
-    from phone_verify.backends.twilio import TwilioBackend
+    from phone_verify.services import send_security_code_and_generate_session_token
 
-    backend = TwilioBackend(**settings.PHONE_VERIFICATION['OPTIONS'])
     phone_numbers = ['+12025550123', '+12025550124']
-    message = "Your verification code is 123456"
-    backend.send_bulk_sms(phone_numbers, message)
+    session_tokens = {
+        number: send_security_code_and_generate_session_token(number)
+        for number in phone_numbers
+    }
+
+``send_bulk_sms()`` sends one text to all numbers, so use it for other messages only.
 
 **Q: Can I integrate this with third-party authentication (OAuth, social login)?**
 

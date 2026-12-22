@@ -191,6 +191,11 @@ Quick Start
     #   "message": "Security code is valid."
     # }
 
+This tells the client, not your own views, that the number is verified. To create an account or log
+someone in, check the code in the request that does it, with ``verify_security_code()`` as shown
+below. The `integration guide
+<https://django-phone-verify.readthedocs.io/en/stable/integration.html>`_ has complete examples.
+
 **Using in Python/Django code:**
 
 .. code-block:: python

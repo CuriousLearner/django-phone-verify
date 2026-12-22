@@ -14,6 +14,11 @@ It includes two approaches:
    Both approaches have a public view that sends a paid SMS. The package does not limit how
    often a client calls it, so add rate limiting before you go live, as shown in :doc:`security`.
 
+   The built-in ``verify`` endpoint tells the client, not your own views, that a number is
+   verified. Never save a number because the client says so in a later request. Check the code in
+   the request that uses the number, as both approaches do, and leave out the call to ``verify``,
+   because it uses up a one-time code.
+
 
 Approach 1: Integration with Django REST Framework (DRF)
 --------------------------------------------------------
@@ -24,6 +29,7 @@ This method is ideal if your project uses APIs for registration.
 
 .. code-block:: python
 
+    from django.contrib.auth import get_user_model
     from rest_framework.decorators import action
     from rest_framework.permissions import AllowAny
     from rest_framework.response import Response
@@ -52,7 +58,14 @@ This method is ideal if your project uses APIs for registration.
             if not phone_serializer.is_valid():
                 return Response(phone_serializer.errors, status=400)
 
-            user = services.create_user_account(**user_serializer.validated_data)
+            # Checked after the code, so that a stranger cannot find out who has an account
+            phone_number = phone_serializer.validated_data['phone_number'].as_e164
+            if get_user_model().objects.filter(phone_number=phone_number).exists():
+                return Response({'error': 'This number already has an account.'}, status=400)
+
+            user = services.create_user_account(
+                phone_number=phone_number, **user_serializer.validated_data
+            )
 
             return Response(user_serializer.data)
 
@@ -200,10 +213,17 @@ requests.
                 )
                 if status == BaseBackend.SECURITY_CODE_VALID:
                     request.session.pop('phone_verify', None)
+                    # Checked after the code, so that a stranger cannot find out who
+                    # has an account
+                    phone = pending['phone_number']
+                    if get_user_model().objects.filter(phone_number=phone).exists():
+                        messages.error(request, 'This number already has an account.')
+                        return redirect('login')
                     get_user_model().objects.create_user(
                         username=form.cleaned_data['username'],
                         email=form.cleaned_data['email'],
                         password=form.cleaned_data['password'],
+                        phone_number=phone,
                     )
                     return redirect('login')
                 if status == BaseBackend.SECURITY_CODE_TOO_MANY_ATTEMPTS:
@@ -242,9 +262,13 @@ requests.
 Save the Verified Number
 ------------------------
 
-Once a code is accepted, save the number on your own user model. Do not look it up in
-``SMSVerification`` later. Once the code has expired, the next ``register`` call for that number
-deletes its row, whoever makes the call, and ``cleanup_phone_verifications`` deletes old rows.
+Once a code is accepted, save the number on your own user model, as both approaches do in the field
+``phone_number``. Django's default user model has no such field. Add one to a custom user model,
+for example ``PhoneNumberField(unique=True, null=True)`` from ``phonenumber_field.modelfields``.
+
+Do not look the number up in ``SMSVerification`` later. Once the code has expired, the next
+``register`` call for that number deletes its row, whoever makes the call, and
+``cleanup_phone_verifications`` deletes old rows.
 
 ----
 
