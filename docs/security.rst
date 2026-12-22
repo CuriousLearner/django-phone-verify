@@ -298,6 +298,11 @@ Credential Management
         ...
     }
 
+**Use a Twilio API key instead of the Auth Token:** the Auth Token gives full access to your
+Twilio account. A restricted API key only reaches the Twilio resources you choose, such as
+messages, and you can revoke it without affecting your other applications. See
+:doc:`configuration` for the options.
+
 Database Security
 ^^^^^^^^^^^^^^^^^
 

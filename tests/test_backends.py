@@ -1,3 +1,4 @@
+from base64 import b64encode
 from datetime import timedelta
 from http.client import RemoteDisconnected
 from unittest.mock import patch
@@ -244,6 +245,23 @@ def test_providers_get_a_phone_number_object_in_e164(mocker, backend_cls, option
 
     request = {key.lower(): value for key, value in parse_qs(send.call_args.args[0].body).items()}
     assert request["to"] == [PHONE_NUMBER]
+
+
+@pytest.mark.parametrize("options", [
+    {"SID": "AC123", "SECRET": "auth-token"},
+    {"SID": "SK123", "SECRET": "key-secret", "ACCOUNT_SID": "AC123"},
+])
+def test_twilio_logs_in_with_the_auth_token_or_an_api_key(mocker, options):
+    """The URL names the account either way. An API key only replaces the login."""
+    send = mocker.patch("requests.adapters.HTTPAdapter.send", side_effect=requests.ConnectionError)
+
+    with pytest.raises(requests.ConnectionError):
+        TwilioBackend(**options).send_sms(PHONE_NUMBER, "Your code is 123456")
+
+    request = send.call_args.args[0]
+    login = b64encode(f"{options['SID']}:{options['SECRET']}".encode()).decode()
+    assert "/Accounts/AC123/Messages.json" in request.url
+    assert request.headers["Authorization"] == f"Basic {login}"
 
 
 @pytest.mark.parametrize("backend", sandbox_backends, indirect=True)

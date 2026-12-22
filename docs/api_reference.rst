@@ -223,9 +223,13 @@ TwilioBackend
 
    **Required OPTIONS:**
 
-   - ``SID``: Twilio Account SID
-   - ``SECRET``: Twilio Auth Token
+   - ``SID``: Twilio Account SID, or the SID of an API key
+   - ``SECRET``: Twilio Auth Token, or the secret of the API key
    - ``FROM``: Twilio phone number (E.164 format)
+
+   **Optional OPTIONS:**
+
+   - ``ACCOUNT_SID``: Twilio Account SID. Required when ``SID`` is the SID of an API key
 
    **Example Configuration:**
 

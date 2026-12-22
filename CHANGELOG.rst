@@ -7,6 +7,7 @@ Release Notes
 Added
 """""
 - **Sandbox Mixin**: Added ``phone_verify.backends.base.SandboxMixin``. Put it before any backend to issue and accept the fixed ``SANDBOX_TOKEN`` and send nothing. ``TwilioSandboxBackend`` and ``NexmoSandboxBackend`` now use it.
+- **Twilio API Keys**: ``TwilioBackend`` can log in with a Twilio API key instead of the Auth Token. Set ``SID`` and ``SECRET`` to those of the key and the new option ``ACCOUNT_SID`` to your Account SID. A restricted key only reaches the Twilio resources you choose, and you can revoke it without affecting your other applications.
 
 Changed
 """""""
