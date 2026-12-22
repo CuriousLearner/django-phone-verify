@@ -32,12 +32,12 @@ Quick Example
     )
 
     # Send verification code via SMS
-    session_token = send_security_code_and_generate_session_token("+1234567890")
+    session_token = send_security_code_and_generate_session_token("+12025550123")
 
     # User receives SMS: "Your verification code is 847291"
 
     # Verify the code. Returns a (verification, status) tuple.
-    verification, status = verify_security_code("+1234567890", "847291", session_token)
+    verification, status = verify_security_code("+12025550123", "847291", session_token)
     assert status == BaseBackend.SECURITY_CODE_VALID
 
 That's it! Phone verification in a few lines of code.
@@ -48,13 +48,13 @@ Installation
 .. code-block:: shell
 
     # For Twilio users
-    pip install django-phone-verify[twilio]
+    pip install "django-phone-verify[twilio]"
 
     # For Nexmo/Vonage users
-    pip install django-phone-verify[nexmo]
+    pip install "django-phone-verify[nexmo]"
 
     # Install all backends
-    pip install django-phone-verify[all]
+    pip install "django-phone-verify[all]"
 
 See :doc:`getting_started` for complete installation and configuration instructions.
 

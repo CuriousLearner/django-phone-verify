@@ -19,13 +19,13 @@ the ``vonage`` SDK, which replaced the ``nexmo`` package.
 .. code-block:: shell
 
     # For Twilio
-    pip install django-phone-verify[twilio]
+    pip install "django-phone-verify[twilio]"
 
     # For Nexmo
-    pip install django-phone-verify[nexmo]
+    pip install "django-phone-verify[nexmo]"
 
     # For both
-    pip install django-phone-verify[all]
+    pip install "django-phone-verify[all]"
 
 The core package doesn't include SMS provider libraries by default to keep it lightweight.
 
@@ -400,17 +400,8 @@ Slow API Responses
 
 **Causes and Solutions:**
 
-1. **SMS provider latency** - Consider sending SMS asynchronously:
-
-   .. code-block:: python
-
-      from celery import shared_task
-      from phone_verify.services import PhoneVerificationService
-
-      @shared_task
-      def send_verification_async(phone_number, security_code):
-          service = PhoneVerificationService(phone_number)
-          service.send_verification(phone_number, security_code)
+1. **SMS provider latency** - Send the SMS from a task queue, see "Async/Celery Integration" in
+   :doc:`advanced_examples`
 
 2. **Database queries** - The lookup by phone number that every ``register`` and ``verify``
    call makes is served by the ``sms_verification_phone_idx`` index, so run ``migrate`` after

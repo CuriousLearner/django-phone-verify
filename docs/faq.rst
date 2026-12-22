@@ -42,8 +42,8 @@ Installation & Configuration
 
 **Q: Which installation command should I use?**
 
-- For most users: ``pip install django-phone-verify[twilio]`` or ``pip install django-phone-verify[nexmo]``
-- If you want both backends: ``pip install django-phone-verify[all]``
+- For most users: ``pip install "django-phone-verify[twilio]"`` or ``pip install "django-phone-verify[nexmo]"``
+- If you want both backends: ``pip install "django-phone-verify[all]"``
 - If writing a custom backend: ``pip install django-phone-verify``
 
 **Q: What's the minimum Django/Python version?**
@@ -208,7 +208,7 @@ See :doc:`troubleshooting` for detailed solutions.
 Check the following:
 
 1. **Credentials**: Are your Twilio/Nexmo credentials correct?
-2. **Phone number format**: Use E.164 format (e.g., ``+1234567890``)
+2. **Phone number format**: Use E.164 format (e.g., ``+12025550123``)
 3. **Provider account**: Is your Twilio/Nexmo account active and funded?
 4. **Provider restrictions**: Some providers require phone number verification before sending SMS
 5. **Logs**: Check Django logs for error messages
@@ -258,23 +258,9 @@ Performance & Scaling
 
 **Q: Can I send SMS asynchronously to improve API response time?**
 
-Yes! Use Celery or another task queue. Example:
-
-.. code-block:: python
-
-    # tasks.py
-    from celery import shared_task
-    from phone_verify.services import send_security_code_and_generate_session_token
-
-    @shared_task
-    def send_verification_code_async(phone_number):
-        # Creates the record, sends the SMS, and returns the session token.
-        return send_security_code_and_generate_session_token(phone_number)
-
-Note that the session token is only available once the task runs, so the caller has to collect
-it from the task result rather than from the request that queued it.
-
-See :doc:`advanced_examples` for a complete async implementation.
+Yes, with Celery or another task queue. Create the code inside the request, so that the response
+carries the session token, and queue only the SMS. See "Async/Celery Integration" in
+:doc:`advanced_examples`.
 
 **Q: How do I handle high volumes of verification requests?**
 
@@ -325,7 +311,7 @@ Use the ``send_bulk_sms()`` method in your backend:
     from phone_verify.backends.twilio import TwilioBackend
 
     backend = TwilioBackend(**settings.PHONE_VERIFICATION['OPTIONS'])
-    phone_numbers = ['+1234567890', '+0987654321']
+    phone_numbers = ['+12025550123', '+12025550124']
     message = "Your verification code is 123456"
     backend.send_bulk_sms(phone_numbers, message)
 

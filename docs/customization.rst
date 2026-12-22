@@ -37,8 +37,7 @@ Update your ``settings.py``:
         'OPTIONS': {
             'KEY': 'Fake Key',
             'SECRET': 'Fake Secret',
-            'FROM': '+1234567890',
-            'SANDBOX_TOKEN': '123456',
+            'FROM': 'MyApp',
         },
         'TOKEN_LENGTH': 6,
         'MESSAGE': 'Welcome to {app}! Please use security code {security_code} to proceed.',
@@ -160,7 +159,7 @@ Step 2: Configure Django to Use the Sandbox Backend
         'OPTIONS': {
             'KEY': 'Fake Key',
             'SECRET': 'Fake Secret',
-            'FROM': '+1234567890',
+            'FROM': 'MyApp',
             'SANDBOX_TOKEN': '123456',
         },
         'TOKEN_LENGTH': 6,

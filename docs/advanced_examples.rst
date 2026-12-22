@@ -67,9 +67,7 @@ Backend Implementation
                 )
 
             # Send verification code
-            session_token = send_security_code_and_generate_session_token(
-                str(user.phone_number)
-            )
+            session_token = send_security_code_and_generate_session_token(user.phone_number)
 
             # Store user ID in the session (for step 2)
             request.session['pending_2fa_user_id'] = user.id
@@ -95,7 +93,7 @@ Backend Implementation
             # Verify the code against the account's own number, never a number
             # sent in the request
             serializer = SMSVerificationSerializer(data={
-                'phone_number': str(user.phone_number),
+                'phone_number': user.phone_number,
                 'security_code': request.data.get('security_code'),
                 'session_token': request.data.get('session_token'),
             })
@@ -259,7 +257,6 @@ Implementation
     class MarketingSubscriber(models.Model):
         phone_number = models.CharField(max_length=20, unique=True)
         opted_in_at = models.DateTimeField(auto_now_add=True)
-        is_verified = models.BooleanField(default=False)
         preferences = models.JSONField(default=dict)
 
         def __str__(self):
@@ -276,35 +273,18 @@ Implementation
     from phone_verify.services import send_security_code_and_generate_session_token
     from .models import MarketingSubscriber
 
-    def parse_phone(request):
-        """Validate the number and return it in E.164, so one phone has one spelling"""
-        serializer = PhoneSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        return serializer.validated_data['phone_number'].as_e164
-
     class MarketingOptInViewSet(viewsets.ViewSet):
         permission_classes = [AllowAny]
 
         @action(detail=False, methods=['POST'])
-        def subscribe(self, request):
-            """Step 1: Request to subscribe to marketing"""
-            phone_number = parse_phone(request)
-            preferences = request.data.get('preferences', {})
-
-            # Create or update subscriber (unverified)
-            subscriber, created = MarketingSubscriber.objects.get_or_create(
-                phone_number=phone_number,
-                defaults={'preferences': preferences}
+        def request_code(self, request):
+            """Step 1: Send a code. Nothing changes before it is confirmed, because
+            anyone can type in any phone number"""
+            serializer = PhoneSerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            session_token = send_security_code_and_generate_session_token(
+                serializer.validated_data['phone_number']
             )
-
-            if not created:
-                # New preferences count only once the new code is confirmed
-                subscriber.preferences = preferences
-                subscriber.is_verified = False
-                subscriber.save()
-
-            # Send verification
-            session_token = send_security_code_and_generate_session_token(phone_number)
 
             return Response({
                 "message": "Please verify your phone number",
@@ -313,18 +293,16 @@ Implementation
 
         @action(detail=False, methods=['POST'])
         def confirm_subscription(self, request):
-            """Step 2: Verify code and complete subscription"""
-            # Verify code
+            """Step 2: Verify the code and store the subscription"""
             serializer = SMSVerificationSerializer(data=request.data)
             if not serializer.is_valid():
                 return Response(serializer.errors, status=400)
 
-            phone_number = serializer.validated_data['phone_number'].as_e164
-
-            # Mark subscriber as verified
-            subscriber = MarketingSubscriber.objects.get(phone_number=phone_number)
-            subscriber.is_verified = True
-            subscriber.save()
+            # In E.164, so one phone has one spelling
+            subscriber, _ = MarketingSubscriber.objects.update_or_create(
+                phone_number=serializer.validated_data['phone_number'].as_e164,
+                defaults={'preferences': request.data.get('preferences', {})}
+            )
 
             return Response({
                 "message": "Subscription confirmed!",
@@ -332,9 +310,15 @@ Implementation
             })
 
         @action(detail=False, methods=['POST'])
-        def unsubscribe(self, request):
-            """Unsubscribe from marketing"""
-            MarketingSubscriber.objects.filter(phone_number=parse_phone(request)).delete()
+        def confirm_unsubscription(self, request):
+            """Step 2 for leaving the list"""
+            serializer = SMSVerificationSerializer(data=request.data)
+            if not serializer.is_valid():
+                return Response(serializer.errors, status=400)
+
+            MarketingSubscriber.objects.filter(
+                phone_number=serializer.validated_data['phone_number'].as_e164
+            ).delete()
 
             return Response({"message": "Unsubscribed successfully"})
 
@@ -359,8 +343,6 @@ Implementation
         sms_message_template = models.TextField(
             default="Your {app} code is {security_code}"
         )
-        token_length = models.IntegerField(default=6)
-        code_expiration_seconds = models.IntegerField(default=600)
 
 .. code-block:: python
 
@@ -594,6 +576,8 @@ Implementation
 .. code-block:: python
 
     # settings.py
+    import os
+
     PHONE_VERIFICATION = {
         "BACKEND": "myapp.backends.FallbackBackend",
         "OPTIONS": {
@@ -652,16 +636,22 @@ First, ensure Django's internationalization is enabled in your ``settings.py``:
 Create Translation Files
 ^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Create translation files for your verification message. The message in
-``PHONE_VERIFICATION['MESSAGE']`` is passed through ``gettext`` only when a
-language is set. The ``register`` endpoint always sets one, negotiated from the
-request as described under `Language Code Format`_; direct service calls set one
-only when you pass ``language=``. With no language set, the message is sent as-is.
+Mark the message with ``gettext_lazy`` in your settings, so that ``makemessages`` finds it:
 
-Even with a language set, the string is translated only if you add it as a
-``msgid`` in your ``.po`` files. The setting is a plain string with no ``_()``
-wrapper, so ``makemessages`` will not discover it for you; add the ``msgid``
-manually (shown below):
+.. code-block:: python
+
+    # settings.py
+    from django.utils.translation import gettext_lazy as _
+
+    PHONE_VERIFICATION = {
+        'MESSAGE': _('Welcome to {app}! Please use security code {security_code} to proceed.'),
+        # ... other settings
+    }
+
+Do not add the ``msgid`` to the ``.po`` files by hand instead. The next ``makemessages`` run
+comments out every entry it cannot find in your code.
+
+Then create the translation files:
 
 .. code-block:: bash
 
@@ -713,11 +703,13 @@ the verification message in the user's preferred language:
             'Accept-Language': 'es'  // Spanish
         },
         body: JSON.stringify({
-            phone_number: '+1234567890'
+            phone_number: '+12025550123'
         })
     });
 
 The SMS sent to the user will automatically be in Spanish if you've provided a translation.
+The ``register`` endpoint negotiates the language as described under `Language Code Format`_.
+Direct service calls use the ``language=`` you pass, or else the language that is active.
 
 Programmatic Usage
 ^^^^^^^^^^^^^^^^^^
@@ -730,7 +722,7 @@ You can also specify the language programmatically when using the service direct
 
     # Send verification in French
     session_token = send_security_code_and_generate_session_token(
-        phone_number="+1234567890",
+        phone_number="+12025550123",
         language="fr"
     )
 
@@ -738,16 +730,16 @@ You can also specify the language programmatically when using the service direct
     from phone_verify.services import PhoneVerificationService
 
     service = PhoneVerificationService(
-        phone_number="+1234567890",
+        phone_number="+12025550123",
         language="zh-hant"  # Traditional Chinese
     )
 
     backend = service.backend
     security_code, session_token = backend.create_security_code_and_session_token(
-        phone_number="+1234567890"
+        phone_number="+12025550123"
     )
 
-    service.send_verification("+1234567890", security_code)
+    service.send_verification("+12025550123", security_code)
 
 Language Code Format
 ^^^^^^^^^^^^^^^^^^^^

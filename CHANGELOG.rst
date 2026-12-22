@@ -24,6 +24,11 @@ Fixed
 - **Phone Number Format**: ``send_sms()`` of the Twilio and Nexmo backends accepts a ``PhoneNumber`` object and sends it in E.164. Twilio raised a ``TypeError``, and Nexmo used ``PHONENUMBER_DEFAULT_FORMAT``, which can drop the country code.
 - **Multiple Databases**: If a database router keeps ``SMSVerification`` out of the default database, a failure while a code is being marked as verified no longer uses up a one-time code.
 - **Translations**: The app name and the expiry column in the admin can be translated.
+- **Documentation**: The marketing example changes nothing until a code is confirmed, for unsubscribing as well. Anyone could unsubscribe another person's number before. If you built on it, make the same change in your views.
+- **Documentation**: The security guide strips punctuation from user text in an SMS. It used HTML escaping, which does not stop a link.
+- **Documentation**: The sign-up examples check the username before they use up the code, and the forms example rejects text that is not a phone number.
+- **Documentation**: The examples that override ``register`` or ``verify`` in the security guide keep the endpoint public in a project that requires login by default, and the two-factor login example works when ``PHONENUMBER_DEFAULT_FORMAT`` is a national format.
+- **Documentation**: The translation guide marks ``MESSAGE`` with ``gettext_lazy``. A message added to the translation files by hand is commented out by the next ``makemessages`` run.
 
 [4.0.0] - 2026-12-22
 ^^^^^^^^^^^^^^^^^^^^
