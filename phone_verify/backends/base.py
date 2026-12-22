@@ -1,14 +1,18 @@
 import secrets
 from abc import ABCMeta, abstractmethod
+from datetime import timedelta
 
 # Third Party Stuff
 from django.conf import settings as django_settings
+from django.core.exceptions import ImproperlyConfigured
 from django.db import models, router, transaction
+from django.utils import timezone
 from django.utils.crypto import get_random_string
 
 from ..constants import (
     DEFAULT_MAX_FAILED_ATTEMPTS,
     DEFAULT_TOKEN_LENGTH,
+    get_security_code_expiration,
 )
 from ..models import SMSVerification
 
@@ -83,8 +87,10 @@ class BaseBackend(metaclass=ABCMeta):
         security_code = self.generate_security_code()
         session_token = self.generate_session_token(number)
 
-        # Delete old security_code(s) for phone_number if already exists
-        SMSVerification.objects.filter(phone_number=number).delete()
+        # Only the expired ones. Anyone can ask for a code for any number, and that must not
+        # cancel the code its owner is about to enter.
+        expired = timezone.now() - timedelta(seconds=get_security_code_expiration())
+        SMSVerification.objects.filter(phone_number=number, created_at__lt=expired).delete()
 
         # Default security_code generated of 6 digits
         SMSVerification.objects.create(
@@ -195,7 +201,7 @@ class BaseBackend(metaclass=ABCMeta):
             stored_verification.is_verified = True
             return stored_verification, self.SECURITY_CODE_VERIFIED
 
-        # A new code, requested after the lookup above, has replaced the record.
+        # The record was deleted after the lookup above, for example by the cleanup command.
         return None, self.SESSION_TOKEN_INVALID
 
     def generate_message(self, security_code, context=None):
@@ -224,6 +230,10 @@ class SandboxMixin:
         # Lower case it just to be sure
         options = {key.lower(): value for key, value in options.items()}
         self._token = options.get("sandbox_token")
+        if not self._token:
+            raise ImproperlyConfigured(
+                "Please specify SANDBOX_TOKEN in the OPTIONS of PHONE_VERIFICATION within your settings"
+            )
 
     def send_sms(self, number, message):
         pass

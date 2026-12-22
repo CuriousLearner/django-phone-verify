@@ -308,7 +308,7 @@ def test_nexmo_missing_sender_is_logged_not_raised(mocker):
 
 
 @pytest.mark.parametrize("missing", ["OPTIONS", "MESSAGE"])
-def test_a_missing_setting_is_reported_before_the_old_code_is_deleted(missing):
+def test_a_missing_setting_is_reported_before_any_record_changes(missing):
     settings_dict = {key: value for key, value in NEXMO_SETTINGS.items() if key != missing}
     f.create_verification(phone_number="+13478379634", security_code="123456", session_token="old-token")
 

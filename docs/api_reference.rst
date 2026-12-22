@@ -180,7 +180,8 @@ BaseBackend
 
    .. py:method:: create_security_code_and_session_token(number)
 
-      Create a security code and session token, storing them in the database.
+      Create a security code and session token, storing them in the database. Deletes the
+      expired records of that number. Codes that are still valid stay.
 
       :param str number: Phone number
       :return: Tuple of (security_code, session_token)

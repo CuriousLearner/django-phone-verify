@@ -56,7 +56,7 @@ When using django-phone-verify in production, we recommend:
 
 1. **Failed Attempt Lockout**: `MAX_FAILED_ATTEMPTS` (default: `5`) is enabled out of the box. Each `SMSVerification` record counts wrong, expired and already-used codes in a `failed_attempts` column; once the limit is reached the record returns `SECURITY_CODE_TOO_MANY_ATTEMPTS` and the user must request a new code. Leave it enabled, and do not raise it without a concrete reason. Note this is per-record protection, so it does not replace request rate limiting.
 
-2. **Rate Limiting**: Always implement rate limiting on verification endpoints. The built-in lockout caps guesses against one issued code, but an attacker can reset it by re-registering, so you still need limits to prevent:
+2. **Rate Limiting**: Always implement rate limiting on verification endpoints. The built-in lockout caps guesses against one issued code, but every new code has a counter of its own, so you still need limits to prevent:
    - SMS sending abuse
    - Cost-based DoS attacks
    - Phone number enumeration

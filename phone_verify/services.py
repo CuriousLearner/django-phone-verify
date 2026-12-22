@@ -103,7 +103,7 @@ class PhoneVerificationService:
 
 def send_security_code_and_generate_session_token(phone_number, language=None):
     phone_number = to_e164(phone_number)
-    # Checks the settings, so it comes before the call that deletes the number's previous code.
+    # Checks the settings, so it comes before the call that writes to the database.
     service = PhoneVerificationService(phone_number=phone_number, language=language)
     sms_backend = get_sms_backend(phone_number)
     security_code, session_token = sms_backend.create_security_code_and_session_token(

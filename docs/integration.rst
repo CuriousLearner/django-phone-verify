@@ -243,8 +243,8 @@ Save the Verified Number
 ------------------------
 
 Once a code is accepted, save the number on your own user model. Do not look it up in
-``SMSVerification`` later. The next ``register`` call for that number deletes its row, whoever
-makes the call, and ``cleanup_phone_verifications`` deletes old rows.
+``SMSVerification`` later. Once the code has expired, the next ``register`` call for that number
+deletes its row, whoever makes the call, and ``cleanup_phone_verifications`` deletes old rows.
 
 ----
 

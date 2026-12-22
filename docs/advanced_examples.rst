@@ -419,7 +419,7 @@ Implementation
             phone_number=phone_number, session_token=session_token
         ).first()
         if verification is None:
-            return  # A newer request for this number replaced the code
+            return  # The code expired and was deleted before this task ran
 
         service = PhoneVerificationService(phone_number=phone_number)
         service.send_verification(phone_number, verification.security_code)

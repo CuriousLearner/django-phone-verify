@@ -223,7 +223,7 @@ several times will see this even once they finally type the right code.
 **Solution:**
 
 - This is the built-in brute-force protection working as intended. A locked record stays
-  locked, so the user has to request a new code, which replaces the row
+  locked, so the user has to request a new code, which gets a record of its own
 - Surface a "resend code" action as soon as this error appears
 - Raise ``MAX_FAILED_ATTEMPTS`` only if you have a concrete usability reason; it is the only
   guard against guessing a single code
@@ -236,19 +236,17 @@ Unique Constraint Violation
 
 **Problem:** Error about unique constraint on ``(security_code, phone_number, session_token)``.
 
-**Cause:** Extremely rare collision in randomly generated codes.
+**Cause:** The library gives every record a random session token, so this only happens to records
+that you create yourself with a token you have used before.
 
-**Solution:** The library handles this by deleting old codes before creating new ones. If you're manually creating ``SMSVerification`` objects, ensure you follow the same pattern:
+**Solution:** Let the backend create the record:
 
 .. code-block:: python
 
-    from phone_verify.models import SMSVerification
+    from phone_verify.backends import get_sms_backend
 
-    # Delete old codes first
-    SMSVerification.objects.filter(phone_number=phone_number).delete()
-
-    # Then create new
-    SMSVerification.objects.create(...)
+    backend = get_sms_backend(phone_number)
+    security_code, session_token = backend.create_security_code_and_session_token(phone_number)
 
 Custom Backend Issues
 ---------------------
