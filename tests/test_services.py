@@ -70,6 +70,22 @@ def test_exception_is_logged_when_raised(client, mocker, backend):
         )
 
 
+@pytest.mark.parametrize("phone_number, provider_text, logged", [
+    ("+13478379634", "The 'To' number +13478379634 is not valid.", "The 'To' number +13****34 is not valid."),
+    # Every text contains the empty string, so replacing it would put stars between all letters.
+    ("", "A 'To' phone number is required.", "A 'To' phone number is required."),
+])
+def test_a_number_in_the_provider_text_is_masked_too(mocker, phone_number, provider_text, logged):
+    """Twilio repeats the number when it cannot use it."""
+    error = TwilioRestException(status=400, uri="/Messages.json", msg=provider_text)
+    mocker.patch("phone_verify.backends.twilio.TwilioBackend.send_sms", side_effect=error)
+    mock_logger = mocker.patch("phone_verify.services.logger")
+
+    send_security_code_and_generate_session_token(phone_number)
+
+    assert logged in mock_logger.error.call_args[0][0]
+
+
 @override_settings(
     PHONE_VERIFICATION={
         "BACKEND": "phone_verify.backends.twilio.TwilioBackend",

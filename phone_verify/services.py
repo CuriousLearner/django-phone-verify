@@ -105,18 +105,16 @@ def send_security_code_and_generate_session_token(phone_number, language=None):
     phone_number = to_e164(phone_number)
     # Checks the settings, so it comes before the call that writes to the database.
     service = PhoneVerificationService(phone_number=phone_number, language=language)
-    sms_backend = get_sms_backend(phone_number)
-    security_code, session_token = sms_backend.create_security_code_and_session_token(
+    security_code, session_token = service.backend.create_security_code_and_session_token(
         phone_number
     )
     try:
         service.send_verification(phone_number, security_code)
     except service.backend.exception_class as exc:
-        # Masked, as docs/security.rst asks of integrators. The provider's own text is logged as is.
-        logger.error(
-            "Error in sending verification code to {phone_number}: "
-            "{error}".format(phone_number=phone_number[:3] + "****" + phone_number[-2:], error=exc)
-        )
+        # Masked, as docs/security.rst asks of integrators. Twilio repeats the number in its text.
+        masked = phone_number[:3] + "****" + phone_number[-2:]
+        error = str(exc).replace(phone_number, masked) if phone_number else exc
+        logger.error(f"Error in sending verification code to {masked}: {error}")
     return session_token
 
 
