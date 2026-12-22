@@ -94,6 +94,11 @@ This provides the ``POST /api/phone/register`` and ``POST /api/phone/verify`` en
     at ``api/`` rather than ``api/phone/``. The router uses ``trailing_slash=False``, so the
     endpoints have no trailing slash; requesting ``/api/phone/register/`` returns a ``404``.
 
+.. warning::
+    Both endpoints are public, and every ``register`` call can send a paid SMS. The package does
+    not limit how often a client calls them, so add rate limiting before you go live, as shown in
+    :doc:`security`.
+
 Step 4: Configure PHONE_VERIFICATION Settings
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 

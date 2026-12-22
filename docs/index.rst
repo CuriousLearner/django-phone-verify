@@ -16,7 +16,7 @@ Why Django Phone Verify?
 
 ✅ **Flexible** - Supports Twilio, Nexmo/Vonage, or write your own backend for any SMS provider
 
-✅ **Secure by Design** - Random session tokens, configurable expiration, one-time codes, rate limiting support
+✅ **Secure by Design** - Random session tokens, configurable expiration, one-time codes, lockout after too many wrong codes
 
 ✅ **Well Documented** - Comprehensive documentation with real-world examples
 
@@ -129,7 +129,7 @@ Features at a Glance
 - Random session tokens tie each verification to the device that requested it
 - Configurable code expiration (recommended: 5-10 minutes)
 - One-time code usage option
-- Rate limiting support to prevent abuse
+- Lockout after too many wrong codes, and recipes for rate limiting
 - GDPR/CCPA compliance guidance
 
 **Integration**
