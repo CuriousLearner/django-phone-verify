@@ -40,6 +40,7 @@ The Python import path to the SMS backend class.
 - ``"phone_verify.backends.twilio.TwilioSandboxBackend"`` - Twilio sandbox for testing
 - ``"phone_verify.backends.nexmo.NexmoBackend"`` - Production Nexmo/Vonage backend
 - ``"phone_verify.backends.nexmo.NexmoSandboxBackend"`` - Nexmo sandbox for testing
+- ``"phone_verify.backends.console.ConsoleBackend"`` - Prints each SMS, for local development
 
 **Custom Backend:**
 
@@ -108,7 +109,7 @@ The length of the numeric security code to generate.
 .. code-block:: python
 
     "TOKEN_LENGTH": 6  # Generates codes like "123456"
-    "TOKEN_LENGTH": 4  # Generates codes like "5738"
+    "TOKEN_LENGTH": 4  # Generates codes like "5738". Needs "MIN_TOKEN_LENGTH": 4
 
 **Recommendations:**
 
@@ -470,56 +471,8 @@ Store sensitive credentials in environment variables, not in your code:
 Multi-Backend Configuration
 ----------------------------
 
-If you need to support multiple SMS providers (e.g., Twilio as primary, Nexmo as fallback), you can implement this in your custom backend:
-
-.. code-block:: python
-
-    # myapp/backends.py
-    import logging
-
-    from phone_verify.backends.base import BaseBackend
-    from phone_verify.backends.twilio import TwilioBackend
-    from phone_verify.backends.nexmo import NexmoBackend
-
-    logger = logging.getLogger(__name__)
-
-    class FallbackBackend(BaseBackend):
-        def __init__(self, **options):
-            super().__init__(**options)
-            self.primary = TwilioBackend(**options.get("primary", {}))
-            self.fallback = NexmoBackend(**options.get("fallback", {}))
-            # Only the fallback's error can escape send_sms below.
-            self.exception_class = self.fallback.exception_class
-
-        def send_sms(self, number, message):
-            try:
-                self.primary.send_sms(number, message)
-            except Exception as e:
-                logger.warning(f"Primary backend failed: {e}, using fallback")
-                self.fallback.send_sms(number, message)
-
-``send_sms`` is the only method you have to define. ``BaseBackend.send_bulk_sms()`` already
-loops over it, so the fallback logic above applies to bulk sends for free.
-
-.. code-block:: python
-
-    # settings.py
-    PHONE_VERIFICATION = {
-        "BACKEND": "myapp.backends.FallbackBackend",
-        "OPTIONS": {
-            "primary": {
-                "SID": "...",
-                "SECRET": "...",
-                "FROM": "+15551234567",
-            },
-            "fallback": {
-                "KEY": "...",
-                "SECRET": "...",
-                "FROM": "MyApp",
-            },
-        },
-        ...
-    }
+To use several SMS providers, such as Twilio with Nexmo as a fallback, write a backend that wraps
+them. See "Fallback SMS Provider" in :doc:`advanced_examples`.
 
 Validation and Defaults
 ------------------------

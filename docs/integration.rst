@@ -36,7 +36,8 @@ This method is ideal if your project uses APIs for registration.
             serializer_class=serializers.YourCustomSerializer,
         )
         def verify_and_register(self, request):
-            # Check the user fields first, so a typo in them does not use up a one-time code
+            # Check the user fields first, so a typo or a taken username does not use up a
+            # one-time code
             user_serializer = serializers.YourUserSerializer(data=request.data)
             user_serializer.is_valid(raise_exception=True)
 
@@ -54,11 +55,16 @@ This method is ideal if your project uses APIs for registration.
 
 .. code-block:: python
 
+    from django.contrib.auth import get_user_model
     from rest_framework import serializers
+    from rest_framework.validators import UniqueValidator
     from phone_verify.serializers import SMSVerificationSerializer
 
     class YourUserSerializer(serializers.Serializer):
-        username = serializers.CharField()
+        username = serializers.CharField(
+            max_length=150,
+            validators=[UniqueValidator(get_user_model().objects.all())],
+        )
         email = serializers.EmailField()
         password = serializers.CharField(write_only=True)
 
@@ -112,16 +118,25 @@ between the two requests.
 .. code-block:: python
 
     from django import forms
+    from django.contrib.auth import get_user_model
+    from phonenumber_field.formfields import PhoneNumberField
 
     class PhoneRequestForm(forms.Form):
-        phone_number = forms.CharField()
+        phone_number = PhoneNumberField()
 
     class VerificationForm(forms.Form):
-        phone_number = forms.CharField(widget=forms.HiddenInput)
+        phone_number = PhoneNumberField(widget=forms.HiddenInput)
         security_code = forms.CharField()
-        username = forms.CharField()
+        username = forms.CharField(max_length=150)
         email = forms.EmailField()
         password = forms.CharField(widget=forms.PasswordInput)
+
+        def clean_username(self):
+            # Checked here, before the view uses up the code
+            username = self.cleaned_data['username']
+            if get_user_model().objects.filter(username=username).exists():
+                raise forms.ValidationError('This username is taken.')
+            return username
 
 2. **Views**
 
@@ -151,7 +166,7 @@ between the two requests.
                 # Keep the token server-side so the verify step can reuse it.
                 request.session['phone_verify_session_token'] = session_token
                 # Encode the number: an unencoded '+' arrives as a space.
-                return redirect('/verify/?' + urlencode({'phone_number': phone}))
+                return redirect('/verify/?' + urlencode({'phone_number': phone.as_e164}))
         else:
             form = PhoneRequestForm()
         return render(request, 'request_code.html', {'form': form})
@@ -207,6 +222,14 @@ between the two requests.
         {{ form.as_p }}
         <button type="submit">Verify & Register</button>
     </form>
+
+
+Save the Verified Number
+------------------------
+
+Once a code is accepted, save the number on your own user model. Do not look it up in
+``SMSVerification`` later. The next ``register`` call for that number deletes its row, whoever
+makes the call, and ``cleanup_phone_verifications`` deletes old rows.
 
 ----
 

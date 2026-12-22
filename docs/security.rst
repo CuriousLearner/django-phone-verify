@@ -430,26 +430,25 @@ Use clear, consistent branding in messages:
 Prevent Message Injection
 ^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-If you allow custom context in messages, sanitize inputs:
+If you put text from a user into a message, strip it first. HTML escaping does not help here: an
+SMS app turns ``evil.example/login`` into a link either way.
 
 .. code-block:: python
 
-    from django.utils.html import escape
+    import re
 
-    def send_custom_verification(phone_number, username):
+    from phone_verify.services import PhoneVerificationService
+
+    def send_custom_verification(phone_number, security_code, username):
         service = PhoneVerificationService(phone_number)
 
-        # ❌ BAD - Allows injection
+        # ❌ BAD - The user can put a link in a message that comes from you
         context = {"username": username}
 
-        # ✅ GOOD - Escape user input
-        context = {"username": escape(username)[:20]}  # Limit length too
+        # ✅ GOOD - Keep letters, digits and spaces, and limit the length
+        context = {"username": re.sub(r"[^\w ]", "", username)[:20]}
 
-        service.send_verification(
-            phone_number,
-            "123456",
-            context=context
-        )
+        service.send_verification(phone_number, security_code, context=context)
 
 Testing and Sandbox Mode
 -------------------------
@@ -499,14 +498,28 @@ Set up alerts for:
     # Example: Log suspicious activity
     import logging
 
+    from django.core.cache import cache
+    from rest_framework.decorators import action
+    from rest_framework.exceptions import ValidationError
+    from rest_framework.permissions import AllowAny
+    from phone_verify.api import VerificationViewSet
+    from phone_verify.serializers import PhoneSerializer, SMSVerificationSerializer
+
     logger = logging.getLogger(__name__)
 
     class CustomVerificationViewSet(VerificationViewSet):
 
-        @action(detail=False, methods=['POST'])
+        # Redeclaring the action replaces its options, so repeat the library's
+        @action(
+            detail=False,
+            methods=['POST'],
+            permission_classes=[AllowAny],
+            serializer_class=SMSVerificationSerializer,
+        )
         def verify(self, request):
-            phone = request.data.get('phone_number')
-            code = request.data.get('security_code')
+            serializer = PhoneSerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            phone = serializer.validated_data['phone_number'].as_e164
 
             # Check for repeated failures
             key = f"failed_verifications:{phone}"
@@ -583,6 +596,11 @@ International SMS can be expensive. Consider:
 .. code-block:: python
 
     import phonenumbers
+    from rest_framework.decorators import action
+    from rest_framework.permissions import AllowAny
+    from rest_framework.response import Response
+    from phone_verify.api import VerificationViewSet
+    from phone_verify.serializers import PhoneSerializer
 
     def is_allowed_country(phone_number):
         """Only allow specific countries"""
@@ -596,7 +614,13 @@ International SMS can be expensive. Consider:
 
     class CustomVerificationViewSet(VerificationViewSet):
 
-        @action(detail=False, methods=['POST'])
+        # Redeclaring the action replaces its options, so repeat the library's
+        @action(
+            detail=False,
+            methods=['POST'],
+            permission_classes=[AllowAny],
+            serializer_class=PhoneSerializer,
+        )
         def register(self, request):
             phone = request.data.get('phone_number')
 

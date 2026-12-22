@@ -71,24 +71,25 @@ Install the package with all supported backends:
 
 .. code-block:: shell
 
-    pip install django-phone-verify[all]
+    pip install "django-phone-verify[all]"
 
 Or install with just the backend you need:
 
 .. code-block:: shell
 
-    pip install django-phone-verify[twilio]
-    pip install django-phone-verify[nexmo]
+    pip install "django-phone-verify[twilio]"
+    pip install "django-phone-verify[nexmo]"
 
 Configuration
 -------------
 
-1. Add ``phone_verify`` to ``INSTALLED_APPS``:
+1. Add ``rest_framework`` and ``phone_verify`` to ``INSTALLED_APPS``:
 
 .. code-block:: python
 
     INSTALLED_APPS = [
         ...
+        "rest_framework",
         "phone_verify",
         ...
     ]
@@ -125,8 +126,7 @@ The router registers the ``phone`` prefix itself, so mounting at ``api/`` gives
         "OPTIONS": {
             "SID": "your-twilio-account-sid",
             "SECRET": "your-twilio-auth-token",
-            "FROM": "+1234567890",  # Your Twilio phone number
-            "SANDBOX_TOKEN": "123456",  # Optional: for testing without sending real SMS
+            "FROM": "+15551234567",  # Your Twilio phone number
         },
         "TOKEN_LENGTH": 6,
         "MESSAGE": "Welcome to {app}! Please use security code {security_code} to proceed.",
@@ -145,7 +145,6 @@ The router registers the ``phone`` prefix itself, so mounting at ``api/`` gives
             "KEY": "your-nexmo-api-key",
             "SECRET": "your-nexmo-api-secret",
             "FROM": "YourApp",  # Sender ID
-            "SANDBOX_TOKEN": "123456",  # Optional: for testing
         },
         "TOKEN_LENGTH": 6,
         "MESSAGE": "Welcome to {app}! Please use security code {security_code} to proceed.",
@@ -163,7 +162,7 @@ Quick Start
 
     curl -X POST http://localhost:8000/api/phone/register \
       -H "Content-Type: application/json" \
-      -d '{"phone_number": "+1234567890"}'
+      -d '{"phone_number": "+12025550123"}'
 
     # Response:
     # {
@@ -177,7 +176,7 @@ Quick Start
     curl -X POST http://localhost:8000/api/phone/verify \
       -H "Content-Type: application/json" \
       -d '{
-        "phone_number": "+1234567890",
+        "phone_number": "+12025550123",
         "security_code": "123456",
         "session_token": "kR3vXq0pZ8fLw2nYc..."
       }'
@@ -199,14 +198,14 @@ Quick Start
 
     # Send verification code via SMS
     session_token = send_security_code_and_generate_session_token(
-        phone_number="+1234567890"
+        phone_number="+12025550123"
     )
     # User receives SMS: "Welcome to Phone Verify! Please use security code 847291 to proceed."
 
     # Verify the code user entered. Returns a (verification, status) tuple
     # where status is one of the BaseBackend status constants.
     verification, status = verify_security_code(
-        phone_number="+1234567890",
+        phone_number="+12025550123",
         security_code="847291",
         session_token=session_token,
     )
@@ -222,14 +221,14 @@ Full documentation is available at `https://django-phone-verify.readthedocs.io/ 
 
 **Quick Links:**
 
-- 📘 `Getting Started Guide <https://django-phone-verify.readthedocs.io/getting_started.html>`_
-- ⚙️ `Configuration Reference <https://django-phone-verify.readthedocs.io/configuration.html>`_
-- 🔌 `Integration Examples <https://django-phone-verify.readthedocs.io/integration.html>`_
-- 🚀 `Advanced Examples <https://django-phone-verify.readthedocs.io/advanced_examples.html>`_ (2FA, password reset, marketing opt-in)
-- 🔧 `Custom Backend Guide <https://django-phone-verify.readthedocs.io/customization.html>`_
-- 🔒 `Security Best Practices <https://django-phone-verify.readthedocs.io/security.html>`_
-- 📖 `API Reference <https://django-phone-verify.readthedocs.io/api_reference.html>`_
-- 🐛 `Troubleshooting Guide <https://django-phone-verify.readthedocs.io/troubleshooting.html>`_
+- 📘 `Getting Started Guide <https://django-phone-verify.readthedocs.io/en/stable/getting_started.html>`_
+- ⚙️ `Configuration Reference <https://django-phone-verify.readthedocs.io/en/stable/configuration.html>`_
+- 🔌 `Integration Examples <https://django-phone-verify.readthedocs.io/en/stable/integration.html>`_
+- 🚀 `Advanced Examples <https://django-phone-verify.readthedocs.io/en/stable/advanced_examples.html>`_ (2FA, password reset, marketing opt-in)
+- 🔧 `Custom Backend Guide <https://django-phone-verify.readthedocs.io/en/stable/customization.html>`_
+- 🔒 `Security Best Practices <https://django-phone-verify.readthedocs.io/en/stable/security.html>`_
+- 📖 `API Reference <https://django-phone-verify.readthedocs.io/en/stable/api_reference.html>`_
+- 🐛 `Troubleshooting Guide <https://django-phone-verify.readthedocs.io/en/stable/troubleshooting.html>`_
 
 Compatibility
 -------------

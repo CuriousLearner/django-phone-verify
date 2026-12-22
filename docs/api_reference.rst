@@ -41,9 +41,9 @@ PhoneVerificationService
 
          from phone_verify.services import PhoneVerificationService
 
-         service = PhoneVerificationService(phone_number="+1234567890")
+         service = PhoneVerificationService(phone_number="+12025550123")
          service.send_verification(
-             number="+1234567890",
+             number="+12025550123",
              security_code="123456",
              context={"username": "Alice"}
          )
@@ -72,12 +72,12 @@ PhoneVerificationService
 
       from phone_verify.services import send_security_code_and_generate_session_token
 
-      session_token = send_security_code_and_generate_session_token("+1234567890")
+      session_token = send_security_code_and_generate_session_token("+12025550123")
       # Returns: "kR3vXq0pZ8fLw2nYc..."
 
       # Send the message in Spanish
       session_token = send_security_code_and_generate_session_token(
-          "+1234567890", language="es"
+          "+12025550123", language="es"
       )
 
 .. py:function:: phone_verify.services.verify_security_code(phone_number, security_code, session_token)
@@ -106,12 +106,12 @@ PhoneVerificationService
           verify_security_code,
       )
 
-      session_token = send_security_code_and_generate_session_token("+1234567890")
+      session_token = send_security_code_and_generate_session_token("+12025550123")
 
       # ... user receives the SMS and submits the code back to you ...
 
       verification, status = verify_security_code(
-          phone_number="+1234567890",
+          phone_number="+12025550123",
           security_code="123456",
           session_token=session_token,
       )
@@ -304,7 +304,8 @@ SMSVerification
    - ``phone_number`` (PhoneNumberField): Phone number being verified
    - ``security_code`` (CharField): The verification code sent
    - ``session_token`` (CharField): Opaque random token for this verification session
-   - ``is_verified`` (BooleanField): Whether the code has been successfully verified
+   - ``is_verified`` (BooleanField): Whether the code has been successfully verified. The row is
+     temporary, so save a verified number on your own user model, see :doc:`integration`
    - ``failed_attempts`` (PositiveIntegerField): Number of failed verification attempts (default: 0)
    - ``created_at`` (DateTimeField): When the verification was created
    - ``modified_at`` (DateTimeField): Last modification time
@@ -339,7 +340,7 @@ SMSVerification
 
       # Find unverified codes for a phone number
       pending = SMSVerification.objects.filter(
-          phone_number="+1234567890",
+          phone_number="+12025550123",
           is_verified=False
       )
 
@@ -366,7 +367,7 @@ PhoneSerializer
 
    .. code-block:: python
 
-      serializer = PhoneSerializer(data={"phone_number": "+1234567890"})
+      serializer = PhoneSerializer(data={"phone_number": "+12025550123"})
       if serializer.is_valid():
           phone = serializer.validated_data["phone_number"]
 
@@ -398,7 +399,7 @@ SMSVerificationSerializer
    .. code-block:: python
 
       serializer = SMSVerificationSerializer(data={
-          "phone_number": "+1234567890",
+          "phone_number": "+12025550123",
           "security_code": "123456",
           "session_token": "kR3vXq0pZ8fLw2nYc..."
       })
@@ -432,7 +433,7 @@ VerificationViewSet
       .. code-block:: json
 
          {
-             "phone_number": "+1234567890"
+             "phone_number": "+12025550123"
          }
 
       **Response:**
@@ -454,7 +455,7 @@ VerificationViewSet
       .. code-block:: json
 
          {
-             "phone_number": "+1234567890",
+             "phone_number": "+12025550123",
              "security_code": "123456",
              "session_token": "kR3vXq0pZ8fLw2nYc..."
          }
@@ -473,6 +474,7 @@ VerificationViewSet
 
    .. code-block:: python
 
+      from rest_framework.decorators import action
       from phone_verify.api import VerificationViewSet
 
       class CustomVerificationViewSet(VerificationViewSet):
@@ -511,7 +513,7 @@ The Django admin interface provides an intuitive way to manage and monitor phone
 The admin list will show entries like:
 
 - **ID**: 550e8400-e29b-41d4-a716-446655440000
-- **Phone Number**: +1234567890
+- **Phone Number**: +12025550123
 - **Is Verified**: ✓ (green checkmark)
 - **Not Expired**: ✓ (green checkmark - not expired) or ✗ (red X - expired)
 - **Failed Attempts**: 0
@@ -578,6 +580,6 @@ Or for dry-run mode:
 
    DRY RUN: Would delete 42 verification record(s) older than 30 days
    Records that would be deleted:
-     - +1234567890 (created: 2025-09-15 10:23:45)
-     - +1234567891 (created: 2025-09-14 08:15:30)
+     - +12025550123 (created: 2025-09-15 10:23:45)
+     - +12025550124 (created: 2025-09-14 08:15:30)
      ... and 40 more

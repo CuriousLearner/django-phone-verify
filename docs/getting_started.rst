@@ -23,13 +23,13 @@ for different SMS backends:
 .. code-block:: shell
 
     # Install with Twilio support (recommended for most users)
-    pip install django-phone-verify[twilio]
+    pip install "django-phone-verify[twilio]"
 
     # Or install with Nexmo/Vonage support
-    pip install django-phone-verify[nexmo]
+    pip install "django-phone-verify[nexmo]"
 
     # Install with all supported backends
-    pip install django-phone-verify[all]
+    pip install "django-phone-verify[all]"
 
     # Core only (if you're writing a custom backend)
     pip install django-phone-verify
@@ -47,7 +47,8 @@ Follow these steps to configure ``django-phone-verify`` in your Django project:
 Step 1: Add to INSTALLED_APPS
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Add ``phone_verify`` to your ``INSTALLED_APPS`` in ``settings.py``:
+Add ``phone_verify`` to your ``INSTALLED_APPS`` in ``settings.py``, with ``rest_framework`` if you
+use the API endpoints:
 
 .. code-block:: python
 
@@ -55,6 +56,7 @@ Add ``phone_verify`` to your ``INSTALLED_APPS`` in ``settings.py``:
 
     INSTALLED_APPS = [
         ...
+        'rest_framework',
         'phone_verify',
         ...
     ]
@@ -109,7 +111,7 @@ Add the ``PHONE_VERIFICATION`` configuration to your ``settings.py``.
         'OPTIONS': {
             'SID': os.environ.get('TWILIO_ACCOUNT_SID'),      # Your Twilio Account SID
             'SECRET': os.environ.get('TWILIO_AUTH_TOKEN'),    # Your Twilio Auth Token
-            'FROM': os.environ.get('TWILIO_PHONE_NUMBER'),    # Your Twilio phone number (e.g., '+1234567890')
+            'FROM': os.environ.get('TWILIO_PHONE_NUMBER'),    # Your Twilio phone number (e.g., '+15551234567')
         },
         'TOKEN_LENGTH': 6,                                     # Length of security code
         'MIN_TOKEN_LENGTH': 6,                                 # Minimum allowed token length for security
@@ -157,7 +159,7 @@ Create a ``.env`` file in your project root (and add it to ``.gitignore``):
     # .env (for Twilio)
     TWILIO_ACCOUNT_SID=your_account_sid_here
     TWILIO_AUTH_TOKEN=your_auth_token_here
-    TWILIO_PHONE_NUMBER=+1234567890
+    TWILIO_PHONE_NUMBER=+15551234567
 
 Load environment variables in your ``settings.py``, for example with ``python-dotenv``
 (``pip install python-dotenv``):
@@ -206,7 +208,7 @@ You can quickly test if everything is working using the Django shell:
     ... )
     >>>
     >>> # Send verification code
-    >>> phone = "+1234567890"  # Use your real phone number for testing
+    >>> phone = "+12025550123"  # Use your real phone number for testing
     >>> session_token = send_security_code_and_generate_session_token(phone)
     >>> print(f"Session token: {session_token}")
     >>>
