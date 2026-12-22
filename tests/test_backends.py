@@ -7,6 +7,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
 from django.urls import reverse
 from django.utils.module_loading import import_string
+from vonage_sms import SmsMessage
 
 from conftest import sandbox_backends
 from phone_verify.backends import get_sms_backend
@@ -52,11 +53,9 @@ def test_backends(client, mocker, backend):
             backend_cls == "nexmo.NexmoBackend"
             or backend_cls == "nexmo.NexmoSandboxBackend"
         ):
-            # Mock the nexmo client
-            mock_nexmo_send_message = mocker.patch(
-                "phone_verify.backends.nexmo.nexmo.Client.send_message"
-            )
-            test_data = {"from": from_number, "to": phone_number, "text": message}
+            # Mock the Vonage SDK's send
+            mock_nexmo_send_message = mocker.patch("vonage_sms.Sms.send")
+            test_data = SmsMessage(to=phone_number, from_=from_number, text=message)
         elif (
             backend_cls == "twilio.TwilioBackend"
             or backend_cls == "twilio.TwilioSandboxBackend"

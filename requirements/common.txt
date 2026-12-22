@@ -7,4 +7,4 @@ python-dotenv==1.2.4
 phonenumberslite==9.0.45
 django-phonenumber-field==9.1.0
 twilio==9.14.1
-nexmo==2.5.2
+vonage==4.11.0

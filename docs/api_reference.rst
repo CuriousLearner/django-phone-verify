@@ -139,7 +139,7 @@ BaseBackend
    - ``SECURITY_CODE_TOO_MANY_ATTEMPTS = 5`` - Too many failed attempts (when ``MAX_FAILED_ATTEMPTS`` is exceeded)
    - ``request_timeout = 10`` - Seconds the built-in backends wait for each connection attempt
      to their provider and for each part of its reply. A longer wait raises a ``requests``
-     exception. Override it in a subclass to change it
+     exception. Override it in a subclass to change it, with a whole number
 
    **Abstract Methods (must be implemented):**
 
@@ -245,7 +245,8 @@ NexmoBackend
 
 .. py:class:: phone_verify.backends.nexmo.NexmoBackend(**options)
 
-   Nexmo (Vonage) SMS backend implementation.
+   Nexmo (Vonage) SMS backend implementation. It sends through the ``vonage`` SDK, which the
+   ``nexmo`` extra installs.
 
    **Required OPTIONS:**
 

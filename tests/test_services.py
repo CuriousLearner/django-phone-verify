@@ -1,17 +1,22 @@
+import json
 import warnings
+from base64 import b64encode
+from urllib.parse import parse_qs
 
 # Third Party Stuff
 import pytest
+import requests
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
-from nexmo.errors import ClientError, ServerError
 from phonenumber_field.phonenumber import PhoneNumber, to_python
 from twilio.base.exceptions import TwilioRestException
+from vonage import VonageError
 
 # phone_verify Stuff
 from phone_verify.backends import get_sms_backend
 from phone_verify.backends.base import BaseBackend
+from phone_verify.backends.nexmo import NexmoBackend
 from phone_verify.constants import (
     DEFAULT_SECURITY_CODE_EXPIRATION_SECONDS,
     get_security_code_expiration,
@@ -48,7 +53,7 @@ def test_exception_is_logged_when_raised(client, mocker, backend):
             backend_cls == "nexmo.NexmoBackend"
             or backend_cls == "nexmo.NexmoSandboxBackend"
         ):
-            exc = ClientError()
+            exc = VonageError("rejected")
             mock_send_verification.side_effect = exc
         elif (
             backend_cls == "twilio.TwilioBackend"
@@ -194,41 +199,91 @@ NEXMO_SETTINGS = {
 }
 
 
-def test_nexmo_server_error_is_logged_not_raised(mocker):
-    """Nexmo reports a 5xx as `ServerError`, which is not a `ClientError`."""
-    mocker.patch("nexmo.Client.send_message", side_effect=ServerError("503 response from rest.nexmo.com"))
+def fake_nexmo_reply(mocker, status_code, body):
+    """Hand this HTTP reply to the Vonage SDK, so that its own parsing runs."""
+    response = requests.Response()
+    response.status_code = status_code
+    response.url = "https://rest.nexmo.com/sms/json"
+    response.headers["Content-Type"] = "text/html" if isinstance(body, bytes) else "application/json"
+    response._content = body if isinstance(body, bytes) else json.dumps(body).encode()
+    response._content_consumed = True
+    return mocker.patch("requests.adapters.HTTPAdapter.send", return_value=response)
+
+
+ACCEPTED = {
+    "to": "13478379634",
+    "message-id": "0A0000000123ABCD1",
+    "status": "0",
+    "remaining-balance": "3.14159265",
+    "message-price": "0.03330000",
+    "network": "12345",
+}
+REJECTED = {"status": "4", "error-text": "Bad Credentials"}
+
+
+@pytest.mark.parametrize("status_code, body, logged", [
+    (200, {"message-count": "1", "messages": [ACCEPTED]}, None),
+    # Nexmo answers a rejected message with HTTP 200 and a non-zero status on the message.
+    (200, {"message-count": "1", "messages": [REJECTED]}, "Bad Credentials"),
+    # A long text goes out in parts, and any one of them can be rejected.
+    (200, {"message-count": "2", "messages": [ACCEPTED, REJECTED]}, "partially failed"),
+    (401, {"title": "Unauthorized"}, "401 response"),
+    (503, b"Service Unavailable", "503 response"),
+    # Replies that are not the documented JSON, such as an error page from a proxy.
+    (200, b"<html>Bad Gateway</html>", "Could not send through Vonage"),
+    (200, {"message-count": "1", "messages": []}, "Could not send through Vonage"),
+    (200, {"messages": [ACCEPTED]}, "Could not send through Vonage"),
+])
+def test_nexmo_reply_decides_whether_the_send_failed(mocker, status_code, body, logged):
+    fake_nexmo_reply(mocker, status_code, body)
     with override_settings(PHONE_VERIFICATION=NEXMO_SETTINGS):
         mock_logger = mocker.patch("phone_verify.services.logger")
         session_token = send_security_code_and_generate_session_token("+13478379634")
 
     assert session_token
-    mock_logger.error.assert_called_once()
-    assert "503 response" in mock_logger.error.call_args[0][0]
-
-
-@pytest.mark.parametrize("messages, logged", [
-    ([{"status": "0", "message-id": "0A0000000123ABCD1"}], None),
-    ([{"status": "4", "error-text": "Bad Credentials"}], "Bad Credentials"),
-    # A long text goes out in parts, and any one of them can be rejected.
-    ([{"status": "0"}, {"status": "9", "error-text": "Partner quota violation"}], "Partner quota violation"),
-    # The SDK returns None for an empty reply and bytes for one that is not JSON.
-    (None, "Unexpected reply from Nexmo"),
-    (b"<html>Bad Gateway</html>", "Unexpected reply from Nexmo"),
-    ([{"error-text": "no status"}], "Unexpected reply from Nexmo"),
-])
-def test_nexmo_message_status_decides_whether_the_send_failed(mocker, messages, logged):
-    """Nexmo answers a rejected message with HTTP 200, so the SDK returns it without raising."""
-    reply = {"messages": messages} if isinstance(messages, list) else messages
-    mocker.patch("nexmo.Client.send_message", return_value=reply)
-    with override_settings(PHONE_VERIFICATION=NEXMO_SETTINGS):
-        mock_logger = mocker.patch("phone_verify.services.logger")
-        send_security_code_and_generate_session_token("+13478379634")
-
     if logged is None:
         mock_logger.error.assert_not_called()
     else:
         mock_logger.error.assert_called_once()
         assert logged in mock_logger.error.call_args[0][0]
+
+
+def test_nexmo_request_carries_the_message_and_basic_auth(mocker):
+    send = fake_nexmo_reply(mocker, 200, {"message-count": "1", "messages": [ACCEPTED]})
+
+    NexmoBackend(**NEXMO_SETTINGS["OPTIONS"]).send_sms("+13478379634", "Your code is 123456")
+
+    request = send.call_args.args[0]
+    assert (request.method, request.url) == ("POST", "https://rest.nexmo.com/sms/json")
+    assert parse_qs(request.body) == {
+        "to": ["+13478379634"],
+        "from": ["+14755292729"],
+        "text": ["Your code is 123456"],
+    }
+    assert request.headers["Authorization"] == "Basic " + b64encode(b"fake:fake").decode()
+
+
+def test_nexmo_accepts_a_phone_number_object_and_tries_once(mocker):
+    send = fake_nexmo_reply(mocker, 200, {"message-count": "1", "messages": [ACCEPTED]})
+    backend = NexmoBackend(**NEXMO_SETTINGS["OPTIONS"])
+
+    backend.send_sms(PhoneNumber.from_string("+13478379634"), "Your code is 123456")
+
+    assert parse_qs(send.call_args.args[0].body)["to"] == ["+13478379634"]
+    # A retry would wait for the full timeout again, and the SDK's default is three of them.
+    assert backend.client.http_client.http_client_options.max_retries == 0
+
+
+def test_nexmo_missing_sender_is_logged_not_raised(mocker):
+    """The SDK validates the message before sending it."""
+    send = fake_nexmo_reply(mocker, 200, {"message-count": "1", "messages": [ACCEPTED]})
+    settings_dict = NEXMO_SETTINGS | {"OPTIONS": {"KEY": "fake", "SECRET": "fake"}}
+    with override_settings(PHONE_VERIFICATION=settings_dict):
+        mock_logger = mocker.patch("phone_verify.services.logger")
+        send_security_code_and_generate_session_token("+13478379634")
+
+    send.assert_not_called()
+    assert "Could not send through Vonage" in mock_logger.error.call_args[0][0]
 
 
 def test_send_security_code_accepts_a_phone_number_object(mocker):

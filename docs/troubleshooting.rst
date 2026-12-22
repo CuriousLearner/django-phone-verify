@@ -8,10 +8,11 @@ This guide covers common issues and their solutions when using ``django-phone-ve
 Installation Issues
 -------------------
 
-ImportError: No module named 'twilio' or 'nexmo'
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Could not import backend: No module named 'twilio' or 'vonage'
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-**Problem:** You get an import error when the backend tries to load.
+**Problem:** You get an import error when the backend tries to load. The Nexmo backend uses
+the ``vonage`` SDK, which replaced the ``nexmo`` package.
 
 **Solution:** Install the required backend package:
 
@@ -120,8 +121,8 @@ SMS Not Being Received
 
    Ensure your server can make outbound HTTPS requests to your SMS provider's API.
 
-TwilioRestException or Nexmo Client Errors
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TwilioRestException or VonageError
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 **Problem:** SMS sending raises an exception from the provider.
 

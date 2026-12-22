@@ -1,21 +1,9 @@
 # Third Party Stuff
-import nexmo
-from requests.adapters import HTTPAdapter
+from vonage import Auth, HttpClientOptions, Vonage, VonageError
+from vonage_sms import SmsMessage
 
 # Local
 from .base import BaseBackend
-
-
-class _TimeoutAdapter(HTTPAdapter):
-    """Gives every request a timeout. The nexmo SDK has no option for one."""
-
-    def __init__(self, timeout):
-        super().__init__()
-        self.timeout = timeout
-
-    def send(self, request, **kwargs):
-        kwargs["timeout"] = self.timeout
-        return super().send(request, **kwargs)
 
 
 class NexmoBackend(BaseBackend):
@@ -28,21 +16,23 @@ class NexmoBackend(BaseBackend):
         self._secret = options.get("secret", None)
         self._from = options.get("from", None)
 
-        self.client = nexmo.Client(key=self._key, secret=self._secret)
-        self.client.session.mount("https://", _TimeoutAdapter(self.request_timeout))
-        # Base of ClientError and ServerError, so a 5xx is logged like a 4xx.
-        self.exception_class = nexmo.Error
+        # max_retries=0: the SDK otherwise retries a failed connection three times, each try
+        # with its own timeout, so a provider that is down would hold the worker four times
+        # as long.
+        self.client = Vonage(
+            Auth(api_key=self._key, api_secret=self._secret),
+            HttpClientOptions(timeout=self.request_timeout, max_retries=0),
+        )
+        # Base of every error the SDK raises, for a rejected message as well as an HTTP error.
+        self.exception_class = VonageError
 
     def send_sms(self, number, message):
-        response = self.client.send_message({"from": self._from, "to": number, "text": message})
-        # Nexmo answers a rejected message with HTTP 200 and a non-zero status on the message.
         try:
-            rejected = [part for part in response["messages"] if part["status"] != "0"]
-        except (TypeError, KeyError) as e:
-            # Not the documented JSON, such as an error page from a proxy.
-            raise nexmo.Error(f"Unexpected reply from Nexmo: {response!r:.200}") from e
-        if rejected:
-            raise nexmo.Error(rejected[0].get("error-text", rejected[0]["status"]))
+            self.client.sms.send(SmsMessage(to=str(number), from_=self._from, text=message))
+        except (TypeError, LookupError, ValueError) as e:
+            # What the SDK's own validation raises: for a missing sender, and for a reply
+            # that is not the documented JSON, such as an error page from a proxy.
+            raise VonageError(f"Could not send through Vonage: {e}") from e
 
 
 class NexmoSandboxBackend(NexmoBackend):
