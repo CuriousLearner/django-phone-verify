@@ -419,7 +419,7 @@ It's common to use different settings for development, staging, and production:
             "MESSAGE": "[DEV] Your code is {security_code}",
             "APP_NAME": "MyApp Dev",
             "SECURITY_CODE_EXPIRATION_SECONDS": 7200,  # Longer for testing
-            "VERIFY_SECURITY_CODE_ONLY_ONCE": False,  # Allow retries
+            "VERIFY_SECURITY_CODE_ONLY_ONCE": False,  # A code works again until it expires
         }
     else:
         # Production: Use real SMS

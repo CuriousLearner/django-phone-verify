@@ -154,6 +154,13 @@ Account Recovery / Password Reset
 
 Verify phone number before allowing password reset.
 
+.. warning::
+
+   With this example, whoever holds the phone can take over the account. Thieves get numbers moved
+   to their own SIM card, and carriers give old numbers to new customers. It also undoes the
+   two-factor login above, because the phone alone is then enough to log in. Where that matters,
+   ask for a second proof, such as a link sent by email.
+
 Implementation
 ^^^^^^^^^^^^^^
 
@@ -227,11 +234,14 @@ Implementation
 
             del request.session['password_reset']
             user = User.objects.filter(phone_number=pending['phone_number']).first()
-            if user is None:
+            # Like Django's own reset, set no password on an account that never had one
+            if user is None or not user.has_usable_password():
                 return Response({"error": "Security code is not valid"}, status=400)
 
             user.set_password(password_serializer.validated_data['new_password'])
             user.save()
+            # This ends the user's sessions, but not API tokens like those of the two-factor
+            # example. If you issue any, add: Token.objects.filter(user=user).delete()
 
             return Response({"message": "Password reset successful"})
 
@@ -397,6 +407,10 @@ that copy. All organizations share one table of codes, and each can read the cod
 its own Twilio account. With a token from the request, a code that one organization sent to any
 number is accepted by another.
 
+Leave ``BACKEND`` in your settings on a plain backend such as ``TwilioBackend``.
+``verify_security_code()`` and the built-in endpoints build the backend from ``OPTIONS`` alone, so
+``MultiTenantBackend`` raises a ``TypeError`` there for the missing ``organization``.
+
 Async/Celery Integration
 -------------------------
 
@@ -548,18 +562,20 @@ Implementation
             self.exception_class = Exception
 
         def send_sms(self, number, message):
+            # Twilio repeats the full number in its error text
+            masked = f"{number[:3]}****{number[-2:]}"
             try:
                 logger.info(f"Attempting to send SMS via primary provider")
                 self.primary.send_sms(number, message)
                 logger.info(f"SMS sent successfully via primary provider")
             except Exception as e:
-                logger.warning(f"Primary provider failed: {e}")
+                logger.warning(f"Primary provider failed: {str(e).replace(number, masked)}")
                 logger.info(f"Attempting fallback provider")
                 try:
                     self.fallback.send_sms(number, message)
                     logger.info(f"SMS sent successfully via fallback provider")
                 except Exception as e2:
-                    logger.error(f"Fallback provider also failed: {e2}")
+                    logger.error(f"Fallback provider also failed: {str(e2).replace(number, masked)}")
                     raise Exception("All SMS providers failed") from e2
 
         def send_bulk_sms(self, numbers, message):
@@ -738,9 +754,7 @@ You can also specify the language programmatically when using the service direct
     )
 
     backend = service.backend
-    security_code, session_token = backend.create_security_code_and_session_token(
-        phone_number="+12025550123"
-    )
+    security_code, session_token = backend.create_security_code_and_session_token("+12025550123")
 
     service.send_verification("+12025550123", security_code)
 

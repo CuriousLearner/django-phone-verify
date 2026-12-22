@@ -211,6 +211,7 @@ BaseBackend
       .. code-block:: python
 
          def generate_message(self, security_code, context=None):
+             # Strip text from a user first, see "Prevent Message Injection" in the security guide
              username = context.get("username", "User") if context else "User"
              return f"Hi {username}, your OTP is {security_code}."
 

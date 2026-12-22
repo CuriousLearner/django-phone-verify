@@ -78,6 +78,28 @@ Whichever option you pick, back it with Redis or Memcached, shared by all your s
 processes. A per-process cache keeps a separate count in every worker, and Django's database
 and file caches neither count atomically nor keep the expiry of a counter.
 
+Each option is a ``CustomVerificationViewSet``. It does nothing until you route it **in place of**
+``include('phone_verify.urls')``. If that line stays in your ``urls.py``, requests can still reach
+the endpoints without a limit. The same goes for every other viewset in this guide:
+
+.. code-block:: python
+
+    # urls.py
+    from django.urls import include, path
+    from rest_framework.routers import SimpleRouter
+    from yourapp.api import CustomVerificationViewSet
+
+    router = SimpleRouter(trailing_slash=False)
+    router.register('phone', CustomVerificationViewSet, basename='phone')
+
+    urlpatterns = [
+        # ... your other URLs
+        path('api/', include(router.urls)),  # replaces include('phone_verify.urls')
+    ]
+
+To test it, call ``register`` more often than the limit allows. The calls over the limit have to
+get a ``403`` with option 1, and a ``429`` with options 2 and 3.
+
 **Option 1: Django Ratelimit**
 
 Install the package:
@@ -130,7 +152,9 @@ Apply rate limiting to your endpoints:
             return super().get_throttles()
 
 DRF's throttles read the request history and write it back in two steps, so requests that
-arrive together can exceed the limit. Use option 1 or 3 where the limit has to hold.
+arrive together can exceed the limit. They also count every IPv6 address on its own, while one
+client usually has a whole ``/64`` network of them. Option 1 counts such a network as one client.
+Use option 1 or 3 where the limit has to hold.
 
 **Option 3: Phone Number-Based Rate Limiting**
 
@@ -167,12 +191,15 @@ arrive together can exceed the limit. Use option 1 or 3 where the limit has to h
 
             return super().register(request)
 
+This class does not limit ``verify``, nor a client that sends codes to many numbers. Put the two
+decorators of option 1 on it as well.
+
 **Recommended Limits:**
 
 - **Code requests**: 3-5 per hour per phone number. A stranger can use up this limit too, but
   without it they can send the owner any number of texts, and you pay for each one
-- **Verification attempts**: 5-10 per hour per IP address. With a limit per phone number, a
-  stranger can use up the attempts of the number's owner
+- **Verification attempts**: 5-10 per hour per IP address, on every view that checks a code. With
+  a limit per phone number, a stranger can use up the attempts of the number's owner
 - **Failed verifications**: already handled by ``MAX_FAILED_ATTEMPTS`` (default ``5``); leave
   it at the default rather than reimplementing it
 
@@ -306,7 +333,7 @@ messages, and you can revoke it without affecting your other applications. See
 Database Security
 ^^^^^^^^^^^^^^^^^
 
-1. **Encrypt sensitive data at rest** (use Django's database encryption or field-level encryption)
+1. **Encrypt sensitive data at rest** with your database's or disk's encryption. Django has none
 2. **Limit access** to the ``sms_verification`` table
 3. **Regularly clean up** old verification records with the shipped management command:
 
@@ -365,13 +392,16 @@ Minimize PII Exposure
     masked = phone_number[:3] + "****" + phone_number[-2:]
     logger.info(f"Verification sent to {masked}")
 
+Twilio repeats the full number in its error text, so mask it there as well if you log the error.
+
 The ``vonage`` SDK, which the Nexmo backend uses, logs every request at ``DEBUG`` level on its
 ``vonage`` logger, with the phone number and the message text, security code included. Keep
 that logger above ``DEBUG`` in production.
 
-An error tracker can hold the same data. ``sentry-sdk`` 3 records local variables, request bodies
-and SQL parameters by default, so an error in a request that sent a code reports the phone
-number, the security code and the session token. Turn all three off, or filter the reports:
+An error tracker can hold the same data. ``sentry-sdk`` records local variables and request bodies
+by default, and version 3 also records SQL parameters. An error in a request that sent a code then
+reports the phone number, the security code and the session token. Turn all three off, or filter
+the reports:
 
 .. code-block:: python
 
@@ -383,6 +413,9 @@ number, the security code and the session token. Turn all three off, or filter t
             "database_query_data": False,
         },
     )
+
+Older releases of version 2 do not start with ``data_collection``. Pass
+``include_local_variables=False`` and ``max_request_body_size="never"`` there instead.
 
 2. **Limit database retention** - Delete old verifications
 3. **Encrypt phone numbers** if required by regulations (GDPR, CCPA)
@@ -752,7 +785,8 @@ Reporting Security Issues
 If you discover a security vulnerability in ``django-phone-verify``:
 
 1. **Do not** open a public GitHub issue
-2. Email the maintainer directly (see README for contact)
+2. Email the maintainer. The address is in the `security policy
+   <https://github.com/CuriousLearner/django-phone-verify/security/policy>`_
 3. Include:
    - Description of the vulnerability
    - Steps to reproduce
