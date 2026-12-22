@@ -9,6 +9,11 @@ It includes two approaches:
 1. Using Django REST Framework (DRF)
 2. Using standard Django views and forms (non-DRF)
 
+.. warning::
+
+   Both approaches have a public view that sends a paid SMS. The package does not limit how
+   often a client calls it, so add rate limiting before you go live, as shown in :doc:`security`.
+
 
 Approach 1: Integration with Django REST Framework (DRF)
 --------------------------------------------------------
@@ -56,6 +61,7 @@ This method is ideal if your project uses APIs for registration.
 .. code-block:: python
 
     from django.contrib.auth import get_user_model
+    from django.contrib.auth.password_validation import validate_password
     from rest_framework import serializers
     from rest_framework.validators import UniqueValidator
     from phone_verify.serializers import SMSVerificationSerializer
@@ -66,7 +72,10 @@ This method is ideal if your project uses APIs for registration.
             validators=[UniqueValidator(get_user_model().objects.all())],
         )
         email = serializers.EmailField()
-        password = serializers.CharField(write_only=True)
+        # validate_password runs your AUTH_PASSWORD_VALIDATORS
+        password = serializers.CharField(
+            write_only=True, trim_whitespace=False, validators=[validate_password]
+        )
 
     class YourCustomSerializer(YourUserSerializer, SMSVerificationSerializer):
         pass
@@ -109,9 +118,10 @@ This process happens in **two steps**:
 1. First, the user submits their phone number to request a verification code.
 2. Then, on a second form, they enter the code they received to verify their number and proceed with registration.
 
-The two steps are linked by a session token. ``send_security_code_and_generate_session_token()``
-returns it, and ``verify_security_code()`` needs it back, so stash it in the Django session
-between the two requests.
+The two steps are linked by the phone number and a session token.
+``send_security_code_and_generate_session_token()`` returns the token, and
+``verify_security_code()`` needs both, so stash them in the Django session between the two
+requests.
 
 1. **Forms**
 
@@ -119,17 +129,20 @@ between the two requests.
 
     from django import forms
     from django.contrib.auth import get_user_model
+    from django.contrib.auth.password_validation import validate_password
     from phonenumber_field.formfields import PhoneNumberField
 
     class PhoneRequestForm(forms.Form):
         phone_number = PhoneNumberField()
 
     class VerificationForm(forms.Form):
-        phone_number = PhoneNumberField(widget=forms.HiddenInput)
         security_code = forms.CharField()
         username = forms.CharField(max_length=150)
         email = forms.EmailField()
-        password = forms.CharField(widget=forms.PasswordInput)
+        # validate_password runs your AUTH_PASSWORD_VALIDATORS
+        password = forms.CharField(
+            widget=forms.PasswordInput, strip=False, validators=[validate_password]
+        )
 
         def clean_username(self):
             # Checked here, before the view uses up the code
@@ -141,8 +154,6 @@ between the two requests.
 2. **Views**
 
 .. code-block:: python
-
-    from urllib.parse import urlencode
 
     from django.contrib import messages
     from django.contrib.auth import get_user_model
@@ -160,13 +171,16 @@ between the two requests.
         if request.method == 'POST':
             form = PhoneRequestForm(request.POST)
             if form.is_valid():
-                phone = form.cleaned_data['phone_number']
+                phone = form.cleaned_data['phone_number'].as_e164
                 # Sends the SMS and returns the session token for this device.
                 session_token = send_security_code_and_generate_session_token(phone)
-                # Keep the token server-side so the verify step can reuse it.
-                request.session['phone_verify_session_token'] = session_token
-                # Encode the number: an unencoded '+' arrives as a space.
-                return redirect('/verify/?' + urlencode({'phone_number': phone.as_e164}))
+                # Keep both server-side for the verify step. In the URL, the number
+                # would end up in server logs and in the browser history.
+                request.session['phone_verify'] = {
+                    'phone_number': phone,
+                    'session_token': session_token,
+                }
+                return redirect('/verify/')
         else:
             form = PhoneRequestForm()
         return render(request, 'request_code.html', {'form': form})
@@ -175,15 +189,17 @@ between the two requests.
         if request.method == 'POST':
             form = VerificationForm(request.POST)
             if form.is_valid():
-                phone = form.cleaned_data['phone_number']
-                code = form.cleaned_data['security_code']
-                session_token = request.session.get('phone_verify_session_token')
+                pending = request.session.get('phone_verify', {})
 
                 # Returns a (verification, status) tuple; status is a
                 # BaseBackend constant.
-                verification, status = verify_security_code(phone, code, session_token)
+                verification, status = verify_security_code(
+                    pending.get('phone_number'),
+                    form.cleaned_data['security_code'],
+                    pending.get('session_token'),
+                )
                 if status == BaseBackend.SECURITY_CODE_VALID:
-                    request.session.pop('phone_verify_session_token', None)
+                    request.session.pop('phone_verify', None)
                     get_user_model().objects.create_user(
                         username=form.cleaned_data['username'],
                         email=form.cleaned_data['email'],
@@ -195,8 +211,7 @@ between the two requests.
                 else:
                     messages.error(request, 'That code is not valid.')
         else:
-            phone = request.GET.get('phone_number', '')
-            form = VerificationForm(initial={'phone_number': phone})
+            form = VerificationForm()
         return render(request, 'verify_and_register.html', {'form': form})
 
 3. **Templates**

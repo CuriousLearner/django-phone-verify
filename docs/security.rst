@@ -170,7 +170,8 @@ arrive together can exceed the limit. Use option 1 or 3 where the limit has to h
 **Recommended Limits:**
 
 - **Code requests**: 3-5 per hour per phone number
-- **Verification attempts**: 5-10 per hour per phone number
+- **Verification attempts**: 5-10 per hour per IP address. With a limit per phone number, a
+  stranger can use up the attempts of the number's owner
 - **Failed verifications**: already handled by ``MAX_FAILED_ATTEMPTS`` (default ``5``); leave
   it at the default rather than reimplementing it
 
@@ -362,6 +363,21 @@ The ``vonage`` SDK, which the Nexmo backend uses, logs every request at ``DEBUG`
 ``vonage`` logger, with the phone number and the message text, security code included. Keep
 that logger above ``DEBUG`` in production.
 
+An error tracker can hold the same data. ``sentry-sdk`` 3 records local variables, request bodies
+and SQL parameters by default, so an error in a request that sent a code reports the phone
+number, the security code and the session token. Turn all three off, or filter the reports:
+
+.. code-block:: python
+
+    sentry_sdk.init(
+        dsn="...",
+        data_collection={
+            "stack_frame_variables": False,
+            "http_bodies": [],
+            "database_query_data": False,
+        },
+    )
+
 2. **Limit database retention** - Delete old verifications
 3. **Encrypt phone numbers** if required by regulations (GDPR, CCPA)
 
@@ -387,22 +403,41 @@ Don't reveal whether a phone number is registered:
 .. code-block:: python
 
     # ❌ BAD - Reveals if phone is registered
-    def register(self, request):
-        phone = request.data['phone_number']
-        if User.objects.filter(phone_number=phone).exists():
-            return Response({"error": "Phone number already registered"}, status=400)
-        # Send code
-        ...
+    if User.objects.filter(phone_number=phone_number).exists():
+        return Response({"error": "Phone number already registered"}, status=400)
+
+.. code-block:: python
 
     # ✅ GOOD - Same response either way, but only send SMS if not registered
-    def register(self, request):
-        phone = request.data['phone_number']
-        if User.objects.filter(phone_number=phone).exists():
+    from django.contrib.auth import get_user_model
+    from rest_framework.decorators import action
+    from rest_framework.permissions import AllowAny
+    from rest_framework.response import Response
+    from phone_verify.api import VerificationViewSet
+    from phone_verify.backends import get_sms_backend
+    from phone_verify.serializers import PhoneSerializer
+
+    class CustomVerificationViewSet(VerificationViewSet):
+
+        # Redeclaring the action replaces its options, so repeat the library's
+        @action(
+            detail=False,
+            methods=['POST'],
+            permission_classes=[AllowAny],
+            serializer_class=PhoneSerializer,
+        )
+        def register(self, request):
+            serializer = PhoneSerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            phone_number = serializer.validated_data['phone_number'].as_e164
+
+            if not get_user_model().objects.filter(phone_number=phone_number).exists():
+                return super().register(request)
+
             # A real verification record, so later requests behave the same, but no SMS
-            _, session_token = get_sms_backend(phone).create_security_code_and_session_token(phone)
-        else:
-            session_token = send_security_code_and_generate_session_token(phone)
-        return Response({"session_token": session_token})
+            backend = get_sms_backend(phone_number)
+            _, session_token = backend.create_security_code_and_session_token(phone_number)
+            return Response({"session_token": session_token})
 
 Message Content Security
 -------------------------

@@ -30,6 +30,11 @@ Fixed
 - **Documentation**: The sign-up examples check the username before they use up the code, and the forms example rejects text that is not a phone number.
 - **Documentation**: The examples that override ``register`` or ``verify`` in the security guide keep the endpoint public in a project that requires login by default, and the two-factor login example works when ``PHONENUMBER_DEFAULT_FORMAT`` is a national format.
 - **Documentation**: The translation guide marks ``MESSAGE`` with ``gettext_lazy``. A message added to the translation files by hand is commented out by the next ``makemessages`` run.
+- **Documentation**: The two-factor login, password reset and phone number change examples keep the session token on the server. They took it from the request, and all codes share one table, so a code sent for something else, or through another tenant's SMS account, was accepted too. If you built on them, make the same change in your views.
+- **Documentation**: The phone number change example asks for the password. A borrowed session was enough to move an account to another phone, and then to reset its password.
+- **Documentation**: The README, the getting started page and the guides say that both endpoints need rate limiting before you go live. The security guide recommends a ``verify`` limit per IP address, because a limit per phone number lets a stranger use up the owner's attempts.
+- **Documentation**: The sign-up and password reset examples run your ``AUTH_PASSWORD_VALIDATORS``. The forms example no longer puts the phone number in the URL, and the fallback example masks it in the log.
+- **Documentation**: The security guide shows how to keep codes and phone numbers out of Sentry. Its example for hiding registered numbers no longer removes the ``register`` route.
 
 [4.0.0] - 2026-12-22
 ^^^^^^^^^^^^^^^^^^^^

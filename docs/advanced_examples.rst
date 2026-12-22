@@ -8,9 +8,13 @@ This guide provides real-world examples and use cases for ``django-phone-verify`
 .. warning::
 
    When a flow acts on an existing account (login, password reset, phone number change), verify
-   the code against the number your server holds for that account, as the examples below do.
-   Never read the number to verify from the request: anyone can get a valid code and session
-   token for their own phone.
+   the code against the number and the session token that your server holds, as the examples
+   below do. Never read either from the request. Anyone can get a valid code and session token
+   for their own phone. All codes also share one table, so a session token from the request can
+   belong to a code that was sent for something else.
+
+   The examples leave out rate limiting. Every call that sends a code can cost you an SMS and
+   allows new guesses, so limit those views before you go live, as shown in :doc:`security`.
 
    The examples look accounts up by phone number in E.164 form (``+13478379634``), so they
    expect your user model to store numbers that way, as ``PhoneNumberField`` from
@@ -69,39 +73,38 @@ Backend Implementation
             # Send verification code
             session_token = send_security_code_and_generate_session_token(user.phone_number)
 
-            # Store user ID in the session (for step 2)
-            request.session['pending_2fa_user_id'] = user.id
+            # Stays on the server, so that only the code sent for this login completes it
+            request.session['pending_2fa'] = {
+                'user_id': user.id,
+                'session_token': session_token
+            }
 
-            return Response({
-                "message": "Verification code sent",
-                "session_token": session_token
-            })
+            return Response({"message": "Verification code sent"})
 
         @action(detail=False, methods=['POST'])
         def login_step2(self, request):
             """Step 2: Verify phone code and complete login"""
             # Get user from session
-            user = User.objects.filter(
-                id=request.session.get('pending_2fa_user_id')
-            ).first()
+            pending = request.session.get('pending_2fa', {})
+            user = User.objects.filter(id=pending.get('user_id')).first()
             if user is None:
                 return Response(
                     {"error": "Invalid session"},
                     status=status.HTTP_400_BAD_REQUEST
                 )
 
-            # Verify the code against the account's own number, never a number
-            # sent in the request
+            # Verify the code against the account's own number and the token from
+            # step 1, never against values sent in the request
             serializer = SMSVerificationSerializer(data={
                 'phone_number': user.phone_number,
                 'security_code': request.data.get('security_code'),
-                'session_token': request.data.get('session_token'),
+                'session_token': pending['session_token'],
             })
             if not serializer.is_valid():
                 return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
             # Clean up session
-            del request.session['pending_2fa_user_id']
+            del request.session['pending_2fa']
 
             # Create auth token
             token, _ = Token.objects.get_or_create(user=user)
@@ -125,27 +128,15 @@ Frontend Flow
             body: JSON.stringify({username, password})
         });
 
-        const data = await response.json();
-
-        if (response.ok) {
-            // Store session token for step 2
-            sessionStorage.setItem('2fa_session_token', data.session_token);
-            return true;
-        }
-        return false;
+        return response.ok;
     }
 
     // Step 2: Phone Verification
     async function loginStep2(securityCode) {
-        const sessionToken = sessionStorage.getItem('2fa_session_token');
-
         const response = await fetch('/api/auth/login_step2', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({
-                security_code: securityCode,
-                session_token: sessionToken
-            })
+            body: JSON.stringify({security_code: securityCode})
         });
 
         const data = await response.json();
@@ -153,7 +144,6 @@ Frontend Flow
         if (response.ok) {
             // Store auth token
             localStorage.setItem('auth_token', data.token);
-            sessionStorage.removeItem('2fa_session_token');
             return true;
         }
         return false;
@@ -171,7 +161,8 @@ Implementation
 
     # myapp/views.py
     from django.contrib.auth import get_user_model
-    from rest_framework import viewsets
+    from django.contrib.auth.password_validation import validate_password
+    from rest_framework import serializers, viewsets
     from rest_framework.decorators import action
     from rest_framework.permissions import AllowAny
     from rest_framework.response import Response
@@ -180,6 +171,12 @@ Implementation
     from phone_verify.services import send_security_code_and_generate_session_token
 
     User = get_user_model()
+
+    class NewPasswordSerializer(serializers.Serializer):
+        # Runs your AUTH_PASSWORD_VALIDATORS
+        new_password = serializers.CharField(
+            trim_whitespace=False, validators=[validate_password]
+        )
 
     class PasswordResetViewSet(viewsets.ViewSet):
         permission_classes = [AllowAny]
@@ -199,40 +196,41 @@ Implementation
                 backend = get_sms_backend(phone_number)
                 _, session_token = backend.create_security_code_and_session_token(phone_number)
 
-            request.session['reset_phone_number'] = phone_number
+            # Stays on the server, so that only the code sent for this reset completes it
+            request.session['password_reset'] = {
+                'phone_number': phone_number,
+                'session_token': session_token
+            }
 
             return Response({
-                "message": "If this phone number is registered, a code was sent",
-                "session_token": session_token
+                "message": "If this phone number is registered, a code was sent"
             })
 
         @action(detail=False, methods=['POST'])
         def verify_and_reset(self, request):
             """Step 2: Verify code and set new password"""
-            new_password = request.data.get('new_password')
-            if not isinstance(new_password, str) or len(new_password) < 8:
-                return Response(
-                    {"error": "Password must be at least 8 characters"},
-                    status=400
-                )
+            # Checked first, so a weak password does not use up the code
+            password_serializer = NewPasswordSerializer(data=request.data)
+            if not password_serializer.is_valid():
+                return Response(password_serializer.errors, status=400)
 
-            # Verify the code against the number from step 1, never a number sent
-            # in this request
+            # Verify the code against the number and the token from step 1, never
+            # against values sent in this request
+            pending = request.session.get('password_reset', {})
             serializer = SMSVerificationSerializer(data={
-                'phone_number': request.session.get('reset_phone_number'),
+                'phone_number': pending.get('phone_number'),
                 'security_code': request.data.get('security_code'),
-                'session_token': request.data.get('session_token'),
+                'session_token': pending.get('session_token'),
             })
             if not serializer.is_valid():
                 return Response(serializer.errors, status=400)
 
-            user = User.objects.filter(
-                phone_number=request.session.pop('reset_phone_number')
-            ).first()
+            del request.session['password_reset']
+            user = User.objects.filter(phone_number=pending['phone_number']).first()
             if user is None:
                 return Response({"error": "Security code is not valid"}, status=400)
 
-            user.set_password(new_password)
+            user.set_password(password_serializer.validated_data['new_password'])
             user.save()
 
             return Response({"message": "Password reset successful"})
@@ -393,6 +391,11 @@ Implementation
         service.send_verification(phone_number, security_code)
 
         return session_token
+
+Keep the returned session token on the server, together with the organization, and verify with
+that copy. All organizations share one table of codes, and each can read the codes sent through
+its own Twilio account. With a token from the request, a code that one organization sent to any
+number is accepted by another.
 
 Async/Celery Integration
 -------------------------
@@ -568,7 +571,7 @@ Implementation
                     self.send_sms(number, message)
                 except Exception as e:
                     failed_numbers.append(number)
-                    logger.error(f"Failed to send to {number}: {e}")
+                    logger.error(f"Failed to send to {number[:3]}****{number[-2:]}: {e}")
 
             if failed_numbers:
                 raise Exception(f"Failed to send to {len(failed_numbers)} numbers")
@@ -789,6 +792,11 @@ Implementation
         @action(detail=False, methods=['POST'])
         def request_change(self, request):
             """Step 1: Request phone number change"""
+            # A session alone is not enough: whoever holds the new number can also
+            # reset the password
+            if not request.user.check_password(request.data.get('password')):
+                return Response({"error": "Wrong password"}, status=400)
+
             serializer = PhoneSerializer(
                 data={'phone_number': request.data.get('new_phone_number')}
             )
@@ -808,13 +816,11 @@ Implementation
             # Store in session
             request.session['pending_phone_change'] = {
                 'user_id': request.user.id,
-                'new_phone': new_phone
+                'new_phone': new_phone,
+                'session_token': session_token
             }
 
-            return Response({
-                "message": "Verification code sent to new number",
-                "session_token": session_token
-            })
+            return Response({"message": "Verification code sent to new number"})
 
         @action(detail=False, methods=['POST'])
         def confirm_change(self, request):
@@ -824,12 +830,12 @@ Implementation
             if not pending or pending['user_id'] != request.user.id:
                 return Response({"error": "Invalid session"}, status=400)
 
-            # Verify the code against the number stored in step 1, never a number
-            # sent in the request
+            # Verify the code against the number and the token from step 1, never
+            # against values sent in the request
             serializer = SMSVerificationSerializer(data={
                 'phone_number': pending['new_phone'],
                 'security_code': request.data.get('security_code'),
-                'session_token': request.data.get('session_token'),
+                'session_token': pending['session_token'],
             })
             if not serializer.is_valid():
                 return Response(serializer.errors, status=400)

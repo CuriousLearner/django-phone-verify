@@ -186,9 +186,9 @@ Yes! See :doc:`advanced_examples` for a complete 2FA implementation example incl
 
 See the "Phone Number Update Flow" example in :doc:`advanced_examples`, which includes:
 
+- Ask for the password, because a borrowed session is not enough
 - Verify new phone number before updating
 - Only update if verification succeeds
-- Prevent account takeover attempts
 
 Troubleshooting
 ---------------
@@ -317,23 +317,10 @@ Use the ``send_bulk_sms()`` method in your backend:
 
 **Q: Can I integrate this with third-party authentication (OAuth, social login)?**
 
-Yes! After social login, you can still verify the phone number:
-
-.. code-block:: python
-
-    from phone_verify.services import send_security_code_and_generate_session_token
-
-    # After successful OAuth login
-    user = request.user
-    phone_number = request.data.get('phone_number')
-
-    # Send verification
-    session_token = send_security_code_and_generate_session_token(phone_number)
-
-    # Later, after verification succeeds, link to user
-    user.phone_number = phone_number
-    user.phone_verified = True
-    user.save()
+Yes! After the social login, use the "Phone Number Update Flow" example in
+:doc:`advanced_examples`. It saves the number on the user only after the code is accepted. An
+account without a password needs another check in place of the password, such as a new login at
+the provider.
 
 Still Have Questions?
 ---------------------

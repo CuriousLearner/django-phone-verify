@@ -47,7 +47,7 @@ Key Features
 
 - 🔐 **Secure verification flow** - Per-device session tokens, configurable code expiration, brute-force lockout, one-time use options
 - 🔧 **Highly customizable** - Token length, expiration time, message templates, custom backends
-- 🔒 **Production-ready** - Rate limiting support, security best practices, GDPR/CCPA compliance guidance
+- 🔒 **Production guidance** - Rate limiting recipes, security best practices, GDPR/CCPA compliance
 
 **Easy Integration**
 
@@ -114,6 +114,11 @@ Configuration
 The router registers the ``phone`` prefix itself, so mounting at ``api/`` gives
 ``POST /api/phone/register`` and ``POST /api/phone/verify``. The router is built with
 ``trailing_slash=False``, so these URLs have no trailing slash.
+
+Both endpoints are public, and every ``register`` call can send a paid SMS. The package does not
+limit how often a client calls them, so add `rate limiting
+<https://django-phone-verify.readthedocs.io/en/stable/security.html#rate-limiting>`_ before you go
+live.
 
 4. Configure ``PHONE_VERIFICATION`` settings in your ``settings.py``:
 
