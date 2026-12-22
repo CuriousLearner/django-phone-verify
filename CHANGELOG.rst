@@ -1,19 +1,27 @@
 Release Notes
 -------------
 
-[Unreleased]
-^^^^^^^^^^^^
+[4.0.0] - 2026-12-22
+^^^^^^^^^^^^^^^^^^^^
+
+Upgrading
+"""""""""
+- **Everyone**: Run ``python manage.py migrate``. If ``sms_verification`` holds many millions of rows, read the Database entry below first.
+- **Your own views**: The two-factor login, password reset and phone number change examples in the documentation accepted a code sent to any phone, so an attacker could pass them with their own. If you built on them, or raise on ``SMSVerificationSerializer`` with ``ATOMIC_REQUESTS`` on, update your views as the Documentation entries under Fixed describe.
+- **Nexmo**: Replace ``nexmo`` with ``vonage>=4.0.0`` in your requirements. A frozen requirements file lists ``nexmo`` even if you only asked for the ``nexmo`` extra. Without ``vonage``, the ``register`` and ``verify`` endpoints answer with a 500.
+- **Twilio**: Use ``twilio>=7.0.0``.
+- **Custom code**: Read the entries below if you subclass a backend, decode session tokens, read codes in the admin, call the API root view, import ``jwt`` or listen to ``pre_save`` on ``SMSVerification``.
 
 Changed
 """""""
 - **Timeouts**: The Twilio and Nexmo backends wait at most ``BaseBackend.request_timeout`` seconds (10 by default) for each connection attempt to the provider and for each part of its reply. The provider SDKs set no timeout of their own, so a stalled provider used to hold the web worker.
-- **Nexmo**: ``NexmoBackend`` and ``NexmoSandboxBackend`` send through Vonage's current ``vonage`` SDK. The ``nexmo`` package they used has had no release since 2020. Your settings stay the same, but the SDK has to change: ``pip install django-phone-verify[nexmo]`` now installs ``vonage>=4.0.0``, and if you installed ``nexmo`` yourself, replace it with ``vonage``. ``backend.client`` is now a ``vonage.Vonage`` instance and ``exception_class`` is ``vonage.VonageError``, which matters only if you subclass the backend.
-- **Twilio**: The ``twilio`` extra now requires ``twilio>=7.0.0``, the oldest release the backend works with.
+- **Nexmo**: ``NexmoBackend`` and ``NexmoSandboxBackend`` send through Vonage's current ``vonage`` SDK. The ``nexmo`` package they used has had no release since 2020. Your settings stay the same, and the ``nexmo`` extra now installs ``vonage>=4.0.0``. ``backend.client`` is now a ``vonage.Vonage`` instance and ``exception_class`` is ``vonage.VonageError``, which matters only if you subclass the backend.
+- **Twilio**: The ``twilio`` extra now requires ``twilio>=7.0.0``. It had no minimum before, and the request timeout fails with a ``TypeError`` on early 6.x releases.
 - **Logging**: The error logged when a send fails shows a masked phone number, such as ``+13****34``.
 - **Session Tokens**: A session token is now 32 random bytes from Python's ``secrets`` module instead of a JWT. The JWT was never decoded, and its random part came from ``random.random()``, which is not meant for security. Tokens issued before the upgrade keep working, because tokens are only ever compared with the stored copy. If your clients decode the token, override ``generate_session_token()`` in a custom backend to keep the old format.
-- **Admin**: The admin no longer shows security codes or session tokens, and ``str()`` of an ``SMSVerification`` is its phone number alone. A code and its session token are all the ``verify`` endpoint asks for, so read-only admin access was enough to complete a verification for another number. To read codes during development, use ``ConsoleBackend`` or a sandbox backend.
+- **Admin**: The admin no longer shows security codes or session tokens, and ``str()`` of an ``SMSVerification`` is its phone number alone. A code and its session token are all the ``verify`` endpoint asks for, so read-only admin access was enough to complete a verification for another number. List URLs that filter on either field now get a 400, and the add page, which failed with a 500, is gone. To read codes during development, use ``ConsoleBackend`` or a sandbox backend.
 - **URLs**: ``phone_verify.urls`` is built with Django REST Framework's ``SimpleRouter``, so it adds only the ``register`` and ``verify`` routes. It used to add an API root view at the mount point as well, which hid the root view of a project router mounted on the same prefix, and format suffix routes such as ``/phone/register.json``, which answered with a 500.
-- **Database**: Added an index on the ``phone_number`` column of ``sms_verification``. Every ``register`` and ``verify`` call looks a record up by phone number, and no index served that lookup. Run ``python manage.py migrate`` after upgrading. PostgreSQL blocks writes to the table while it builds the index, which takes under a second for a million rows. For a much larger table, run ``CREATE INDEX CONCURRENTLY sms_verification_phone_idx ON sms_verification (phone_number)`` first and then ``python manage.py migrate phone_verify 0004 --fake``.
+- **Database**: Added an index on the ``phone_number`` column of ``sms_verification``. Every ``register`` and ``verify`` call looks a record up by phone number, and no index served that lookup. PostgreSQL blocks writes to the table while the migration builds the index, which takes under a second for a million rows. For a much larger table, run ``CREATE INDEX CONCURRENTLY sms_verification_phone_idx ON sms_verification (phone_number)`` first and then ``python manage.py migrate phone_verify 0004 --fake``.
 
 Fixed
 """""
@@ -24,7 +32,7 @@ Fixed
 - **Cleanup Command**: ``cleanup_phone_verifications`` rejects a negative retention period. A negative ``--days`` or ``RECORD_RETENTION_DAYS`` put the cutoff in the future, so the command deleted every record.
 - **Packaging**: The translation catalogs are declared as package data. A wheel built from a source tree without git metadata, such as a downloaded archive, used to leave them out.
 - **Backend Import Errors**: The error for a backend that cannot be imported names the path and the underlying cause. It used to guess from the path, so a typo in the class name was reported as a missing provider package.
-- **Documentation**: The two-factor login, password reset and phone number change examples verified a code for whichever phone number the request sent. They now verify it against the number stored for the account, so a code sent to another phone is rejected. If you built on these examples, make the same change in your views.
+- **Documentation**: The two-factor login, password reset and phone number change examples verified a code for whichever phone number the request sent. They now take the number from the account or the session, never from the request, so a code sent to another phone is rejected. If you built on these examples, make the same change in your views.
 - **Documentation**: Corrected the rate limiting examples in the security guide. The ``django-ratelimit`` example failed on every request, the throttle classes shared one counter and skipped logged-in users, and the per-number example counted each spelling of a number separately.
 - **Documentation**: The examples return the errors of ``SMSVerificationSerializer`` instead of raising them with ``raise_exception=True``. If your database has ``ATOMIC_REQUESTS`` on, an exception rolls the request back, and the failed attempt count that locks a code is rolled back with it. If your own views raise on that serializer, change them the same way.
 - **Documentation**: The Celery example returns the session token in the response, the marketing example stores numbers in E.164, and the example settings use a 10 minute expiry with one-time codes, as the security guide recommends.
