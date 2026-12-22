@@ -356,6 +356,10 @@ Minimize PII Exposure
     masked = phone_number[:3] + "****" + phone_number[-2:]
     logger.info(f"Verification sent to {masked}")
 
+The ``vonage`` SDK, which the Nexmo backend uses, logs every request at ``DEBUG`` level on its
+``vonage`` logger, with the phone number and the message text, security code included. Keep
+that logger above ``DEBUG`` in production.
+
 2. **Limit database retention** - Delete old verifications
 3. **Encrypt phone numbers** if required by regulations (GDPR, CCPA)
 

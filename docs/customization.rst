@@ -15,14 +15,15 @@ This guide walks you through creating:
 Creating a Custom SMS Backend
 -----------------------------
 
-This example demonstrates how to integrate Nexmo. The same pattern applies to any other provider.
+This example demonstrates how to integrate Nexmo (now Vonage) with its ``vonage`` SDK. The same
+pattern applies to any other provider.
 
 Step 1: Create the Backend File
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Create a new Python file in one of your apps, e.g., ``yourapp/sms_backends.py``. Do not name
-it after the SDK it imports: a top-level ``nexmo.py`` would be imported in place of the
-``nexmo`` package.
+it after the SDK it imports: a top-level ``vonage.py`` would be imported in place of the
+``vonage`` package.
 
 Step 2: Configure Django Settings
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -47,14 +48,15 @@ Update your ``settings.py``:
     }
 
 .. note::
-   You can use an official client library like ``nexmo``, or make raw API calls.
+   You can use an official client library like ``vonage``, or make raw API calls.
 
 Step 3: Implement the Backend Class
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. code-block:: python
 
-    import nexmo
+    from vonage import Auth, HttpClientOptions, Vonage, VonageError
+    from vonage_sms import SmsMessage
     from phone_verify.backends.base import BaseBackend
 
     class NexmoBackend(BaseBackend):
@@ -64,20 +66,19 @@ Step 3: Implement the Backend Class
             self._key = options.get("key")
             self._secret = options.get("secret")
             self._from = options.get("from")
-            self.client = nexmo.Client(key=self._key, secret=self._secret)
-            # Logged and swallowed when sending. nexmo.Error covers 4xx and 5xx responses.
-            self.exception_class = nexmo.Error
+            self.client = Vonage(
+                Auth(api_key=self._key, api_secret=self._secret),
+                # Without a timeout, a stalled provider holds the web worker
+                HttpClientOptions(timeout=self.request_timeout, max_retries=0),
+            )
+            # Logged and swallowed when sending. VonageError covers a rejected
+            # message as well as 4xx and 5xx responses.
+            self.exception_class = VonageError
 
         def send_sms(self, number, message):
-            response = self.client.send_message({
-                'from': self._from,
-                'to': number,
-                'text': message,
-            })
-            # Nexmo answers a rejected message with HTTP 200 and a non-zero status
-            for part in response['messages']:
-                if part['status'] != '0':
-                    raise nexmo.Error(part.get('error-text', part['status']))
+            self.client.sms.send(
+                SmsMessage(to=number, from_=self._from, text=message)
+            )
 
         def generate_message(self, security_code, context=None):
             """You can optionally override the message formatting by
@@ -100,10 +101,11 @@ the caller. Set ``exception_class`` to your provider client's exception type so 
 provider errors are swallowed. ``BaseBackend`` defaults it to ``Exception``, which catches
 everything, including bugs in your own code, so it is worth narrowing.
 
-Some providers report a failed send in the body of a successful HTTP response, as Nexmo does
-above. Raise from ``send_sms`` in that case, or the failure is never logged. Give your client
-a timeout as well, so that a stalled provider cannot hold a web worker. The built-in backends
-use ``BaseBackend.request_timeout``.
+Some providers report a failed send in the body of a successful HTTP response. Nexmo does,
+and the ``vonage`` SDK raises for it. If your provider's client does not, raise from
+``send_sms`` yourself, or the failure is never logged. Give your client a timeout as well, so
+that a stalled provider cannot hold a web worker. The built-in backends use
+``BaseBackend.request_timeout``.
 
 Do You Need ``send_bulk_sms``?
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
