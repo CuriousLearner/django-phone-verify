@@ -72,8 +72,21 @@ Backend-specific configuration options. The keys and values depend on which back
 
 - ``SID``: Found in your Twilio console
 - ``SECRET``: Your Twilio Auth Token
+- ``ACCOUNT_SID``: Only needed with a Twilio API key, see below
 - ``FROM``: Must be a Twilio phone number you own
 - ``SANDBOX_TOKEN``: Only used by ``TwilioSandboxBackend``
+
+To log in with a Twilio API key instead of the Auth Token, set ``SID`` and ``SECRET`` to the SID
+and secret of the key, and name the account in ``ACCOUNT_SID``:
+
+.. code-block:: python
+
+    "OPTIONS": {
+        "SID": "SKxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",          # API key SID
+        "SECRET": "your_api_key_secret",                       # API key secret
+        "ACCOUNT_SID": "ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",  # Twilio Account SID
+        "FROM": "+15551234567",
+    }
 
 **For NexmoBackend:**
 

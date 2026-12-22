@@ -18,7 +18,11 @@ class TwilioBackend(BaseBackend):
         self._from = options.get("from", None)
 
         self.client = TwilioRestClient(
-            self._sid, self._secret, http_client=TwilioHttpClient(timeout=self.request_timeout)
+            self._sid,
+            self._secret,
+            # Only needed when the two above belong to an API key. The SDK uses the SID otherwise.
+            account_sid=options.get("account_sid"),
+            http_client=TwilioHttpClient(timeout=self.request_timeout),
         )
         self.exception_class = TwilioRestException
 
