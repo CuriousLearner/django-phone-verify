@@ -22,7 +22,7 @@ msgstr ""
 msgid "Not Expired"
 msgstr ""
 
-#: api.py:54
+#: api.py:55
 msgid "Security code is valid."
 msgstr ""
 
