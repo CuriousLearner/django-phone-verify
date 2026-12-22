@@ -16,10 +16,11 @@ class VerificationViewSet(viewsets.GenericViewSet):
     @classmethod
     def as_view(cls, actions=None, **initkwargs):
         view = super().as_view(actions, **initkwargs)
-        if actions and set(actions.values()) == {"verify"}:
-            # With ATOMIC_REQUESTS, DRF rolls the request back when verify raises its
-            # ValidationError. That would undo the failed attempt count, so no number of
-            # wrong codes would ever lock a record. Keep this route out of that transaction.
+        if actions and {"register", "verify"} & set(actions.values()):
+            # Keep both routes out of the ATOMIC_REQUESTS transaction. DRF rolls it back when
+            # verify raises its ValidationError. That would undo the failed attempt count, so
+            # no number of wrong codes would ever lock a record. Register would hold it open
+            # for as long as the SMS provider takes to answer.
             view = transaction.non_atomic_requests(using=router.db_for_write(SMSVerification))(view)
         return view
 

@@ -9,6 +9,7 @@ import requests
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
+from django.utils.translation import get_language
 from phonenumber_field.phonenumber import PhoneNumber, to_python
 from twilio.base.exceptions import TwilioRestException
 from vonage import VonageError
@@ -21,12 +22,14 @@ from phone_verify.constants import (
     DEFAULT_SECURITY_CODE_EXPIRATION_SECONDS,
     get_security_code_expiration,
 )
+from phone_verify.models import SMSVerification
 from phone_verify.services import (
     PhoneVerificationService,
     send_security_code_and_generate_session_token,
     verify_security_code,
 )
 
+from . import factories as f
 from .test_backends import _get_backend_cls
 
 pytestmark = pytest.mark.django_db
@@ -274,6 +277,24 @@ def test_nexmo_accepts_a_phone_number_object_and_tries_once(mocker):
     assert backend.client.http_client.http_client_options.max_retries == 0
 
 
+@pytest.mark.parametrize("text, sms_type", [
+    # Vonage's default type also carries these accents, and fits 160 characters in one SMS.
+    # Unicode fits 70, so it would send and bill a long text in more parts.
+    ("Ihr Bestätigungscode für Café Ñ: 123456 €", None),
+    ("Su código es 123456", ["unicode"]),
+    ("您的驗證碼是 123456", ["unicode"]),
+    # The only printable ASCII character that the default type leaves out.
+    ("Your code is `123456`", ["unicode"]),
+])
+def test_nexmo_sends_a_text_the_default_type_cannot_carry_as_unicode(mocker, text, sms_type):
+    send = fake_nexmo_reply(mocker, 200, {"message-count": "1", "messages": [ACCEPTED]})
+
+    NexmoBackend(**NEXMO_SETTINGS["OPTIONS"]).send_sms("+13478379634", text)
+
+    request = parse_qs(send.call_args.args[0].body)
+    assert (request["text"], request.get("type")) == ([text], sms_type)
+
+
 def test_nexmo_missing_sender_is_logged_not_raised(mocker):
     """The SDK validates the message before sending it."""
     send = fake_nexmo_reply(mocker, 200, {"message-count": "1", "messages": [ACCEPTED]})
@@ -286,13 +307,27 @@ def test_nexmo_missing_sender_is_logged_not_raised(mocker):
     assert "Could not send through Vonage" in mock_logger.error.call_args[0][0]
 
 
+@pytest.mark.parametrize("missing", ["OPTIONS", "MESSAGE"])
+def test_a_missing_setting_is_reported_before_the_old_code_is_deleted(missing):
+    settings_dict = {key: value for key, value in NEXMO_SETTINGS.items() if key != missing}
+    f.create_verification(phone_number="+13478379634", security_code="123456", session_token="old-token")
+
+    with override_settings(PHONE_VERIFICATION=settings_dict):
+        with pytest.raises(ImproperlyConfigured, match=missing):
+            send_security_code_and_generate_session_token("+13478379634")
+
+    assert SMSVerification.objects.get().session_token == "old-token"
+
+
 def test_send_security_code_accepts_a_phone_number_object(mocker):
     send_sms = mocker.patch("phone_verify.backends.twilio.TwilioBackend.send_sms")
 
     session_token = send_security_code_and_generate_session_token(PhoneNumber.from_string("+13478379634"))
 
     assert session_token
-    assert send_sms.call_args[0][0] == "+13478379634"
+    number = send_sms.call_args[0][0]
+    # A PhoneNumber object equals its own text, so compare the type as well.
+    assert (number, type(number)) == ("+13478379634", str)
 
 
 def test_send_security_code_passes_an_unparsable_phone_number_object_through_as_text(mocker):
@@ -392,7 +427,10 @@ def test_verify_security_code_invalid(client, backend):
 def test_i18n_message_generation_and_sending_service(client, mocker, backend):
     with override_settings(PHONE_VERIFICATION=backend):
         zh_verification_message = "歡迎使用 {app}! 請使用安全碼 {security_code} 繼續。"
-        mocker.patch('phone_verify.services.gettext', return_value=zh_verification_message)
+        mocker.patch(
+            'phone_verify.services.gettext',
+            side_effect=lambda text: zh_verification_message if get_language() == 'zh-hant' else text,
+        )
         service = PhoneVerificationService(phone_number="+13478379634", language='zh-hant')
         backend_service = backend.get("BACKEND")
         mock_api = mocker.patch(f"{backend_service}.send_sms")

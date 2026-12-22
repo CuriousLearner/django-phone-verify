@@ -92,8 +92,8 @@ PhoneVerificationService
             ``BaseBackend`` status constants (e.g. ``BaseBackend.SECURITY_CODE_VALID``).
             ``verification`` is the matching ``SMSVerification`` instance, ``None``
             when no record matched the session token, or an empty ``QuerySet`` when a
-            sandbox backend bypassed the code check. Branch on ``status``, not on
-            ``verification``.
+            sandbox backend accepted its token without a record. Branch on ``status``,
+            not on ``verification``.
    :rtype: tuple
 
    **Example:**
@@ -246,7 +246,8 @@ NexmoBackend
 .. py:class:: phone_verify.backends.nexmo.NexmoBackend(**options)
 
    Nexmo (Vonage) SMS backend implementation. It sends through the ``vonage`` SDK, which the
-   ``nexmo`` extra installs.
+   ``nexmo`` extra installs. A message with characters outside the GSM alphabet, such as
+   Chinese or Arabic, is sent as Unicode. One SMS then fits 70 characters instead of 160.
 
    **Required OPTIONS:**
 
@@ -490,8 +491,9 @@ The Django admin interface provides an intuitive way to manage and monitor phone
 
 **Features:**
 
-- **List Display**: Shows ID, phone number, verification status, validity status, failed attempts, and creation date
-- **Is Valid**: Boolean indicator using Django's standard icons - green checkmark when valid, red X when expired
+- **List Display**: Shows ID, phone number, verification status, expiry status, failed attempts, and creation date
+- **Not Expired**: Boolean indicator using Django's standard icons - green checkmark until the code expires, then red X.
+  It says nothing about a code that is already used or locked, which the other two columns show
 - **Search**: Search by phone number
 - **Filters**: Filter by verification status and creation date
 - **Read-only Fields**: All fields are read-only to prevent accidental modifications
@@ -502,7 +504,7 @@ The Django admin interface provides an intuitive way to manage and monitor phone
 
 1. Navigate to Django admin: ``/admin/``
 2. Click on "SMS Verifications" under the "Phone Verify" section
-3. View all verification records with their validity status
+3. View all verification records with their expiry status
 
 **Example View:**
 
@@ -511,7 +513,7 @@ The admin list will show entries like:
 - **ID**: 550e8400-e29b-41d4-a716-446655440000
 - **Phone Number**: +1234567890
 - **Is Verified**: ✓ (green checkmark)
-- **Is Valid**: ✓ (green checkmark - not expired) or ✗ (red X - expired)
+- **Not Expired**: ✓ (green checkmark - not expired) or ✗ (red X - expired)
 - **Failed Attempts**: 0
 - **Created At**: 2025-10-19 14:30:00
 

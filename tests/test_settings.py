@@ -1,6 +1,10 @@
 DJANGO_SETTINGS = {
     "SECRET_KEY": "test-only-secret-key-that-is-at-least-32-bytes",
-    "DATABASES": {"default": {"ENGINE": "django.db.backends.sqlite3"}},
+    "DATABASES": {
+        "default": {"ENGINE": "django.db.backends.sqlite3"},
+        # Only used by the tests that route SMSVerification away from the default database.
+        "other": {"ENGINE": "django.db.backends.sqlite3"},
+    },
     "ROOT_URLCONF": "phone_verify.urls",
     "INSTALLED_APPS": [
         "django.contrib.admin",

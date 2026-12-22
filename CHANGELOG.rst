@@ -1,6 +1,30 @@
 Release Notes
 -------------
 
+[Unreleased]
+^^^^^^^^^^^^
+
+Added
+"""""
+- **Sandbox Mixin**: Added ``phone_verify.backends.base.SandboxMixin``. Put it before any backend to issue and accept the fixed ``SANDBOX_TOKEN`` and send nothing. ``TwilioSandboxBackend`` and ``NexmoSandboxBackend`` now use it.
+
+Changed
+"""""""
+- **Sandbox Backends**: The sandbox backends no longer contact the provider, so real credentials cannot send a paid SMS and tests run without a network. The sandbox token now also marks the matching record as verified, like a real code does. If a test of yours checks the call to the provider, use the production backend with a mock there.
+- **Register Endpoint**: The ``register`` route runs outside the ``ATOMIC_REQUESTS`` transaction, as ``verify`` already did. It used to hold a transaction open until the SMS provider answered. If your project overrides ``register`` and relies on ``ATOMIC_REQUESTS`` to undo its own writes on an error, wrap them in ``transaction.atomic()``.
+- **Admin**: The "Is Valid" column is now called "Not Expired", which is all it checks. It showed a green tick for used and locked codes as well.
+
+Fixed
+"""""
+- **Nexmo**: Messages with characters outside the GSM alphabet, such as Chinese, Arabic or Hindi, are sent as Unicode. Vonage replaces these characters with question marks otherwise. A Unicode SMS fits 70 characters instead of 160, so a longer text is split and costs more. One curly quote in ``MESSAGE`` is enough for that.
+- **Brute Force Protection**: With ``ATOMIC_REQUESTS`` on, failed attempts are also counted when a project adds another HTTP method to the ``verify`` route.
+- **Verification**: Asking for a new code while the old one is being checked no longer turns the ``verify`` response into a 500 when ``VERIFY_SECURITY_CODE_ONLY_ONCE`` is off. The old code is rejected.
+- **Verification**: ``modified_at`` changes when a number is verified. It kept the time of registration.
+- **Settings**: ``send_security_code_and_generate_session_token()`` checks ``PHONE_VERIFICATION`` before it deletes the number's previous code, and a missing ``OPTIONS`` raises ``ImproperlyConfigured`` instead of ``KeyError``.
+- **Phone Number Format**: ``send_sms()`` of the Twilio and Nexmo backends accepts a ``PhoneNumber`` object and sends it in E.164. Twilio raised a ``TypeError``, and Nexmo used ``PHONENUMBER_DEFAULT_FORMAT``, which can drop the country code.
+- **Multiple Databases**: If a database router keeps ``SMSVerification`` out of the default database, a failure while a code is being marked as verified no longer uses up a one-time code.
+- **Translations**: The app name and the expiry column in the admin can be translated.
+
 [4.0.0] - 2026-12-22
 ^^^^^^^^^^^^^^^^^^^^
 

@@ -76,6 +76,8 @@ Step 3: Implement the Backend Class
             self.exception_class = VonageError
 
         def send_sms(self, number, message):
+            # Add type="unicode" if your messages use characters outside the GSM
+            # alphabet, such as Chinese or Arabic. They arrive as "?" without it.
             self.client.sms.send(
                 SmsMessage(to=number, from_=self._from, text=message)
             )
@@ -124,27 +126,18 @@ A sandbox backend is useful for testing flows without sending real SMS messages.
 Step 1: Implement the Sandbox Backend
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Subclass your production backend and override only two hooks. This is the pattern the
-shipped ``TwilioSandboxBackend`` and ``NexmoSandboxBackend`` use.
+Put ``SandboxMixin`` before your production backend. The shipped ``TwilioSandboxBackend`` and
+``NexmoSandboxBackend`` are built the same way.
 
 .. code-block:: python
 
-    class NexmoSandboxBackend(NexmoBackend):
-        def __init__(self, **options):
-            super().__init__(**options)
-            options = {key.lower(): value for key, value in options.items()}
-            self._token = options.get("sandbox_token")
+    from phone_verify.backends.base import SandboxMixin
 
-        def generate_security_code(self):
-            """Always issue the fixed sandbox token instead of a random code."""
-            return self._token
+    class NexmoSandboxBackend(SandboxMixin, NexmoBackend):
+        pass
 
-        def _should_bypass_code_check(self, security_code):
-            """Accept the sandbox token; only the failed-attempt lockout still applies."""
-            return security_code == self._token
-
-Because it subclasses ``NexmoBackend``, the sandbox inherits ``send_sms``,
-``generate_message`` and ``exception_class`` unchanged. Nothing else needs restating.
+The mixin issues the fixed ``SANDBOX_TOKEN`` instead of a random code, accepts that token when
+it comes back, and sends nothing. Everything else comes from ``NexmoBackend`` unchanged.
 
 .. warning::
    Never enable a sandbox backend in production. For the sandbox token,
@@ -153,10 +146,9 @@ Because it subclasses ``NexmoBackend``, the sandbox inherits ``send_sms``,
    session token match are all skipped, so the token is accepted for any phone number and
    any session token.
 
-   Even so, prefer ``_should_bypass_code_check()`` over overriding
-   ``validate_security_code()`` wholesale to return ``SECURITY_CODE_VALID``. That override
-   accepts *any* code, not just the sandbox token, and drops the lockout as well, so the
-   sandbox stops exercising the real flow.
+   Even so, prefer the mixin over overriding ``validate_security_code()`` wholesale to return
+   ``SECURITY_CODE_VALID``. That override accepts *any* code, not just the sandbox token, and
+   drops the lockout as well, so the sandbox stops exercising the real flow.
 
 Step 2: Configure Django to Use the Sandbox Backend
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

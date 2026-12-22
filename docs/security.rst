@@ -54,8 +54,10 @@ The counter is also a database write inside your request. If your database has
 ``SMSVerificationSerializer(...).is_valid(raise_exception=True)``, the request is rolled back
 and the failed attempt is not counted. In your own views, return the serializer's errors
 instead of raising them, as the examples in :doc:`advanced_examples` do. The built-in
-``verify`` endpoint raises, so its route is exempt from ``ATOMIC_REQUESTS``, also when a
-subclass overrides ``verify``.
+``verify`` endpoint raises, so its route is exempt from ``ATOMIC_REQUESTS``. The ``register``
+route is exempt as well, because it would hold the transaction open while the SMS provider
+answers. Both stay exempt when a subclass overrides the method, so wrap the rows your override
+writes in ``transaction.atomic()`` if they belong together.
 
 Rate Limiting
 -------------
@@ -652,7 +654,7 @@ Use this checklist before going to production:
 
     ☐ Rate limiting implemented (per IP and per phone number)
     ☐ MAX_FAILED_ATTEMPTS left at 5, or lowered (never disabled)
-    ☐ Sandbox backends override _should_bypass_code_check, not validate_security_code
+    ☐ Sandbox backends use SandboxMixin and do not override validate_security_code
     ☐ TOKEN_LENGTH >= 6
     ☐ SECURITY_CODE_EXPIRATION_SECONDS <= 600 (10 minutes)
     ☐ VERIFY_SECURITY_CODE_ONLY_ONCE = True

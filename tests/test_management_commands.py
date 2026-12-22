@@ -20,11 +20,8 @@ SESSION_TOKEN = "phone-auth-session-token"
 
 
 def test_cleanup_phone_verifications_no_old_records(backend):
-    """Test cleanup command when no old records exist."""
-    backend_copy = backend.copy()
-    backend_copy["RECORD_RETENTION_DAYS"] = 30
-
-    with override_settings(PHONE_VERIFICATION=backend_copy):
+    """Test cleanup command when no old records exist, with the default retention period."""
+    with override_settings(PHONE_VERIFICATION=backend):
         f.create_verification(
             security_code=SECURITY_CODE,
             phone_number=PHONE_NUMBER,

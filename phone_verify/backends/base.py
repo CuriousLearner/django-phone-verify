@@ -3,7 +3,7 @@ from abc import ABCMeta, abstractmethod
 
 # Third Party Stuff
 from django.conf import settings as django_settings
-from django.db import models, transaction
+from django.db import models, router, transaction
 from django.utils.crypto import get_random_string
 
 from ..constants import (
@@ -120,10 +120,11 @@ class BaseBackend(metaclass=ABCMeta):
             verification.failed_attempts += 1
         return bool(consumed)
 
-    def _reset_failed_attempts(self, verification):
-        """Reset failed attempts counter to 0."""
+    def _mark_verified(self, verification):
+        verification.is_verified = True
         verification.failed_attempts = 0
-        verification.save(update_fields=['failed_attempts'])
+        # save(update_fields=...) skips an auto_now field that is not named.
+        verification.save(update_fields=["is_verified", "failed_attempts", "modified_at"])
 
     def validate_security_code(self, security_code, phone_number, session_token):
         """
@@ -158,8 +159,8 @@ class BaseBackend(metaclass=ABCMeta):
             if not self._consume_attempt(stored_verification):
                 return stored_verification, self.SECURITY_CODE_TOO_MANY_ATTEMPTS
 
-            self._reset_failed_attempts(stored_verification)
-            return SMSVerification.objects.none(), self.SECURITY_CODE_VALID
+            self._mark_verified(stored_verification)
+            return stored_verification, self.SECURITY_CODE_VALID
 
         # check verification exists
         if stored_verification is None:
@@ -177,26 +178,25 @@ class BaseBackend(metaclass=ABCMeta):
         if stored_verification.is_expired:
             return stored_verification, self.SECURITY_CODE_EXPIRED
 
+        record = claimable = SMSVerification.objects.filter(pk=stored_verification.pk)
+        if django_settings.PHONE_VERIFICATION.get("VERIFY_SECURITY_CODE_ONLY_ONCE"):
+            claimable = record.filter(is_verified=False)
+
         # One transaction, so a failure between the two writes does not use up a code that
         # nobody got to use.
-        with transaction.atomic():
-            # check security_code is not verified
-            if django_settings.PHONE_VERIFICATION.get("VERIFY_SECURITY_CODE_ONLY_ONCE"):
-                # One conditional UPDATE both checks and claims the code, so parallel requests
-                # cannot all read is_verified as False before any of them sets it.
-                claimed = SMSVerification.objects.filter(
-                    pk=stored_verification.pk, is_verified=False
-                ).update(is_verified=True)
-                if not claimed:
-                    stored_verification.is_verified = True
-                    return stored_verification, self.SECURITY_CODE_VERIFIED
+        with transaction.atomic(using=router.db_for_write(SMSVerification)):
+            # One conditional UPDATE both checks and claims the code, so parallel requests
+            # cannot all read is_verified as False before any of them sets it.
+            if claimable.update(is_verified=True):
+                self._mark_verified(stored_verification)
+                return stored_verification, self.SECURITY_CODE_VALID
 
-            # mark security_code as verified
+        if record.exists():
             stored_verification.is_verified = True
-            stored_verification.failed_attempts = 0
-            stored_verification.save(update_fields=['is_verified', 'failed_attempts'])
+            return stored_verification, self.SECURITY_CODE_VERIFIED
 
-        return stored_verification, self.SECURITY_CODE_VALID
+        # A new code, requested after the lookup above, has replaced the record.
+        return None, self.SESSION_TOKEN_INVALID
 
     def generate_message(self, security_code, context=None):
         """
@@ -210,3 +210,36 @@ class BaseBackend(metaclass=ABCMeta):
         :return: A string message or None to trigger fallback.
         """
         return None
+
+
+class SandboxMixin:
+    """
+    Makes a backend issue and accept one fixed code, `SANDBOX_TOKEN`, and send nothing.
+
+    It goes before the backend it changes: `class MySandboxBackend(SandboxMixin, MyBackend)`.
+    """
+
+    def __init__(self, **options):
+        super().__init__(**options)
+        # Lower case it just to be sure
+        options = {key.lower(): value for key, value in options.items()}
+        self._token = options.get("sandbox_token")
+
+    def send_sms(self, number, message):
+        pass
+
+    # Loops over send_sms() above. A backend's own version could reach the provider.
+    send_bulk_sms = BaseBackend.send_bulk_sms
+
+    def generate_security_code(self):
+        """
+        Returns a fixed security code
+        """
+        return self._token
+
+    def _should_bypass_code_check(self, security_code):
+        """
+        Accepts the sandbox token as a valid code. Attempts are still counted, so a locked
+        record stays locked.
+        """
+        return security_code == self._token

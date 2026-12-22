@@ -367,18 +367,17 @@ Sandbox backends are useful for development and testing without sending real SMS
 
 **Behavior:**
 
-Each sandbox backend subclasses its production counterpart and overrides exactly two hooks:
+Each sandbox backend is its production counterpart with ``SandboxMixin`` in front:
 
-- ``generate_security_code()`` returns the fixed ``SANDBOX_TOKEN`` instead of a random code
-- ``_should_bypass_code_check()`` returns True when the submitted code equals the
-  ``SANDBOX_TOKEN``, which skips the database code comparison
+- Every code is the fixed ``SANDBOX_TOKEN`` instead of a random one
+- Nothing is sent. No request reaches the provider, so placeholder credentials are enough
+- The ``SANDBOX_TOKEN`` is accepted as a valid code
 
 For the sandbox token, ``validate_security_code()`` still applies the ``MAX_FAILED_ATTEMPTS``
 lockout when a matching record exists: a locked record returns
-``SECURITY_CODE_TOO_MANY_ATTEMPTS`` even for the sandbox token. Expiry, one-time use and the
-session token match are skipped, so the token is accepted for any phone number and session
-token. Any other code is validated in full. Sending is inherited unchanged, so the provider
-client is still exercised.
+``SECURITY_CODE_TOO_MANY_ATTEMPTS`` even for the sandbox token. Any other matching record is
+marked verified. Expiry, one-time use and the session token match are skipped, so the token is
+accepted for any phone number and session token. Any other code is validated in full.
 
 Environment-Based Configuration
 -------------------------------

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 04:53+0530\n"
+"POT-Creation-Date: 2026-12-22 11:17+0530\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -18,8 +18,16 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: api.py:53
+#: admin.py:45
+msgid "Not Expired"
+msgstr ""
+
+#: api.py:54
 msgid "Security code is valid."
+msgstr ""
+
+#: apps.py:7
+msgid "Phone Verification"
 msgstr ""
 
 #: models.py:39
