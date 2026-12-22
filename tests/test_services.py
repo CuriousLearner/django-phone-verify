@@ -12,6 +12,7 @@ from django.test import override_settings
 from django.utils.translation import get_language
 from phonenumber_field.phonenumber import PhoneNumber, to_python
 from twilio.base.exceptions import TwilioRestException
+from twilio.http.response import Response
 from vonage import VonageError
 
 # phone_verify Stuff
@@ -84,6 +85,21 @@ def test_a_number_in_the_provider_text_is_masked_too(mocker, phone_number, provi
     send_security_code_and_generate_session_token(phone_number)
 
     assert logged in mock_logger.error.call_args[0][0]
+
+
+@pytest.mark.parametrize("reply", [
+    {"code": 21211, "message": "Invalid 'To' number", "status": 400},
+    # RFC 9457, the newer format of some Twilio APIs. The SDK has an error class of its own for it.
+    {"code": 21211, "title": "Invalid 'To' number", "status": 400, "type": "https://www.twilio.com/docs/errors/21211"},
+])
+def test_twilio_rejection_is_logged_in_both_reply_formats(mocker, reply):
+    mocker.patch(
+        "phone_verify.backends.twilio.TwilioHttpClient.request", return_value=Response(400, json.dumps(reply))
+    )
+    mock_logger = mocker.patch("phone_verify.services.logger")
+
+    assert send_security_code_and_generate_session_token("+13478379634")
+    mock_logger.error.assert_called_once()
 
 
 @override_settings(

@@ -20,6 +20,8 @@ Fixed
 """""
 - **Nexmo**: One code is sent as one SMS. When Vonage ended the connection without an answer, the ``vonage`` SDK posted the same request up to ten times, so one code could go out, and be billed, as ten SMS. Only 4.0.0 is affected.
 - **Nexmo**: Messages with characters outside the GSM alphabet, such as Chinese, Arabic or Hindi, are sent as Unicode. Vonage replaces these characters with question marks otherwise. A Unicode SMS fits 70 characters instead of 160, so a longer text is split and costs more. One curly quote in ``MESSAGE`` is enough for that.
+- **Twilio**: Every ``register`` call closes its connection to Twilio. It stayed open until Python's garbage collector ran, so a busy server process could hold hundreds of them.
+- **Twilio**: A rejection in Twilio's newer error format (RFC 9457) is logged like any other. Recent releases of the ``twilio`` SDK raise ``TwilioServiceException`` for it, which would have turned the ``register`` response into a 500. ``TwilioBackend.exception_class`` is now ``TwilioException``, the base class of both errors.
 - **Brute Force Protection**: With ``ATOMIC_REQUESTS`` on, failed attempts are also counted when a project adds another HTTP method to the ``verify`` route, and when a database router picks the database per request, as projects with one database per tenant do.
 - **Verification**: Asking for a new code while the old one is being checked no longer turns the ``verify`` response into a 500 when ``VERIFY_SECURITY_CODE_ONLY_ONCE`` is off.
 - **Verification**: ``modified_at`` changes when a number is verified. It kept the time of registration.

@@ -13,6 +13,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.module_loading import import_string
 from phonenumber_field.phonenumber import PhoneNumber
+from twilio.http.response import Response
 from vonage_sms import SmsMessage
 
 from conftest import backends, sandbox_backends
@@ -262,6 +263,20 @@ def test_twilio_logs_in_with_the_auth_token_or_an_api_key(mocker, options):
     login = b64encode(f"{options['SID']}:{options['SECRET']}".encode()).decode()
     assert "/Accounts/AC123/Messages.json" in request.url
     assert request.headers["Authorization"] == f"Basic {login}"
+
+
+def test_twilio_closes_its_connection_when_the_backend_is_gone(mocker):
+    """The SDK's client refers to itself, so only the garbage collector would close it otherwise."""
+    mocker.patch("phone_verify.backends.twilio.TwilioHttpClient.request", return_value=Response(201, "{}"))
+    close = mocker.patch("requests.Session.close")
+    backend = TwilioBackend(SID="fake", SECRET="fake")
+
+    backend.send_bulk_sms([PHONE_NUMBER, OTHER_NUMBER], "Fake message")
+    # Still open: the next SMS of a bulk send uses the same connection.
+    close.assert_not_called()
+
+    del backend
+    close.assert_called_once_with()
 
 
 @pytest.mark.parametrize("backend", sandbox_backends, indirect=True)
