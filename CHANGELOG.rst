@@ -11,7 +11,7 @@ Added
 
 Changed
 """""""
-- **Pending Codes**: Asking for a new code no longer cancels the codes of the same number that are still valid. Anyone who knew a phone number could call ``register`` and keep its owner from logging in, because every call deleted the owner's code. ``register`` now deletes only expired records, so a number can have several at once. If your project calls ``SMSVerification.objects.get(phone_number=...)``, look the record up by its session token instead.
+- **Pending Codes**: Asking for a new code no longer cancels the codes of the same number that are still valid. Anyone who knew a phone number could call ``register`` and keep its owner from logging in, because every call deleted the owner's code. ``register`` now deletes only expired records, so a number can have several at once. If your project calls ``SMSVerification.objects.get(phone_number=...)``, add the session token to that lookup.
 - **Sandbox Backends**: The sandbox backends no longer contact the provider, so real credentials cannot send a paid SMS and tests run without a network. The sandbox token now also marks the matching record as verified, like a real code does. If a test of yours checks the call to the provider, use the production backend with a mock there. A sandbox backend without ``SANDBOX_TOKEN`` now raises ``ImproperlyConfigured``. ``register`` failed with a database error before.
 - **Register Endpoint**: The ``register`` route runs outside the ``ATOMIC_REQUESTS`` transaction, as ``verify`` already did. It used to hold a transaction open until the SMS provider answered. If your project overrides ``register`` and relies on ``ATOMIC_REQUESTS`` to undo its own writes on an error, wrap them in ``transaction.atomic()``.
 - **Admin**: The "Is Valid" column is now called "Not Expired", which is all it checks. It showed a green tick for used and locked codes as well.
@@ -44,6 +44,10 @@ Fixed
 - **Documentation**: The README and the integration guide say that the answer of ``verify`` tells your own views nothing, so check the code in the request that uses the number. The sign-up examples save the verified number and refuse one that already has an account.
 - **Documentation**: The password reset example warns that the phone alone is enough to take over an account. It no longer sets a password on an account that never had one, such as one with social login.
 - **Documentation**: The FAQ sends every number a code of its own. Its bulk example sent one shared code and stored no record of it.
+- **Documentation**: The troubleshooting guide explains the ``TransactionManagementError`` that a ``TestCase`` gets after a wrong code when ``ATOMIC_REQUESTS`` is on. Such tests fail since 4.0.0, which took ``verify`` out of the request transaction.
+- **Documentation**: The Celery example sends the SMS in the user's language and keeps the full phone number out of the worker's log.
+- **Documentation**: The environment variable example keeps one-time codes on unless ``PHONE_VERIFY_ONCE`` is ``False``. Any value but ``True`` turned them off, even ``true``. If you copied it, check the value you set.
+- **Documentation**: The guides warn against message templates that your customers can edit, and against storing phone numbers in national format, where two phones in different countries can be the same text.
 
 [4.0.0] - 2026-12-22
 ^^^^^^^^^^^^^^^^^^^^

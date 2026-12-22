@@ -466,9 +466,10 @@ Store sensitive credentials in environment variables, not in your code:
         "SECURITY_CODE_EXPIRATION_SECONDS": int(
             os.getenv("PHONE_VERIFY_EXPIRATION", "600")
         ),
+        # Only "False" turns it off, so a value such as "true" cannot do that by accident
         "VERIFY_SECURITY_CODE_ONLY_ONCE": os.getenv(
             "PHONE_VERIFY_ONCE", "True"
-        ) == "True",
+        ) != "False",
     }
 
 .. code-block:: shell

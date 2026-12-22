@@ -388,6 +388,20 @@ Tests Sending Real SMS
 ``send_bulk_sms`` is inherited and calls this no-op ``send_sms`` per number, so there is
 nothing to override.
 
+TransactionManagementError After a Wrong Code
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+**Problem:** Your database has ``ATOMIC_REQUESTS`` on, and a test posts a wrong code to ``verify``.
+The next query of that test fails with "You can't execute queries until the end of the 'atomic'
+block".
+
+**Cause:** ``verify`` runs outside the request transaction, so that the failed attempt stays
+counted. Django REST Framework rolls back on an error all the same, and in a ``TestCase`` it finds
+the transaction around the test. There is no such transaction in production.
+
+**Solution:** Use ``TransactionTestCase`` for these tests, or
+``@pytest.mark.django_db(transaction=True)`` with ``pytest-django``.
+
 Performance Issues
 ------------------
 

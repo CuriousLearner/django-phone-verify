@@ -359,9 +359,8 @@ Optimizations
 
 1. **Async SMS sending** - Use Celery to send SMS in background
 2. **Database connection pooling** - Reuse connections
-3. **Caching** - Cache backend instances (they're stateless)
-4. **Bulk operations** - Use ``send_bulk_sms()`` for multiple recipients
-5. **Cleanup old records** - Run the shipped ``cleanup_phone_verifications`` management
+3. **Bulk operations** - Use ``send_bulk_sms()`` for multiple recipients
+4. **Cleanup old records** - Run the shipped ``cleanup_phone_verifications`` management
    command periodically to delete old ``SMSVerification`` rows
 
 Monitoring & Observability
