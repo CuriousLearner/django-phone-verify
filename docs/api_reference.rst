@@ -329,7 +329,9 @@ SMSVerification
 
       .. code-block:: python
 
-         verification = SMSVerification.objects.get(session_token=token)
+         verification = SMSVerification.objects.get(
+             phone_number=phone_number, session_token=session_token
+         )
          if verification.is_expired:
              print("Code has expired")
 

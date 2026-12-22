@@ -411,6 +411,10 @@ Leave ``BACKEND`` in your settings on a plain backend such as ``TwilioBackend``.
 ``verify_security_code()`` and the built-in endpoints build the backend from ``OPTIONS`` alone, so
 ``MultiTenantBackend`` raises a ``TypeError`` there for the missing ``organization``.
 
+Let only your own staff edit ``sms_message_template``. ``str.format()`` can read attributes, so if
+``context`` holds a model instance, a template can print any of its fields, and even your
+``SECRET_KEY``.
+
 Async/Celery Integration
 -------------------------
 
@@ -427,7 +431,7 @@ Implementation
     from phone_verify.services import PhoneVerificationService
 
     @shared_task
-    def send_verification_async(phone_number, session_token):
+    def send_verification_async(phone_number, session_token, language=None):
         """Send the stored security code by SMS, outside the request"""
         verification = SMSVerification.objects.filter(
             phone_number=phone_number, session_token=session_token
@@ -435,13 +439,18 @@ Implementation
         if verification is None:
             return  # The code expired and was deleted before this task ran
 
-        service = PhoneVerificationService(phone_number=phone_number)
-        service.send_verification(phone_number, verification.security_code)
+        service = PhoneVerificationService(phone_number=phone_number, language=language)
+        try:
+            service.send_verification(phone_number, verification.security_code)
+        except service.backend.exception_class as error:
+            # Celery logs this text, and Twilio repeats the full number in it
+            raise RuntimeError(str(error).replace(phone_number, "****")) from None
 
 .. code-block:: python
 
     # myapp/views.py
     from django.db import transaction
+    from django.utils.translation import get_language_from_request
     from rest_framework.decorators import action
     from rest_framework.permissions import AllowAny
     from rest_framework.response import Response
@@ -469,9 +478,12 @@ Implementation
             backend = get_sms_backend(phone_number=phone_number)
             _, session_token = backend.create_security_code_and_session_token(phone_number)
 
+            # The worker does not see the request, so it needs the user's language
+            language = get_language_from_request(request)
+
             # Queue the SMS once the new code is committed
             transaction.on_commit(
-                lambda: send_verification_async.delay(phone_number, session_token)
+                lambda: send_verification_async.delay(phone_number, session_token, language)
             )
 
             # Return immediately

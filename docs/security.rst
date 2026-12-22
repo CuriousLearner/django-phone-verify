@@ -335,7 +335,11 @@ Database Security
 
 1. **Encrypt sensitive data at rest** with your database's or disk's encryption. Django has none
 2. **Limit access** to the ``sms_verification`` table
-3. **Regularly clean up** old verification records with the shipped management command:
+3. **Store numbers with their country code.** If you set ``PHONENUMBER_DB_FORMAT`` of
+   ``django-phonenumber-field``, do not use ``NATIONAL``. The phones ``+61412345678`` and
+   ``+94412345678`` are the same text in that format, so a code sent to one is accepted for the
+   other
+4. **Regularly clean up** old verification records with the shipped management command:
 
 .. code-block:: shell
 
@@ -480,9 +484,9 @@ Don't reveal whether a phone number is registered:
             # Nobody receives its code, so make it one that nobody can guess
             backend = get_sms_backend(phone_number)
             _, session_token = backend.create_security_code_and_session_token(phone_number)
-            SMSVerification.objects.filter(session_token=session_token).update(
-                security_code=secrets.token_hex()
-            )
+            SMSVerification.objects.filter(
+                phone_number=phone_number, session_token=session_token
+            ).update(security_code=secrets.token_hex())
             return Response({"session_token": session_token})
 
 Message Content Security
