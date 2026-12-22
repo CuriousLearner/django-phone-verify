@@ -4,7 +4,6 @@ pytest==9.2.0
 pytest-django==4.14.0
 pytest-cov==7.1.0
 
-django-dynamic-fixture==4.0.1
 pytest-mock==3.17.0
 freezegun==1.5.5
 tox==4.69.1

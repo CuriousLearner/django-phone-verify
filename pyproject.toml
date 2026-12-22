@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "django-phone-verify"
-version = "4.0.0"
+dynamic = ["version"]
 description = "A Django app to support phone number verification using security code sent via SMS."
 readme = "README.rst"
 requires-python = ">=3.11"
@@ -66,6 +66,9 @@ Funding = "https://github.com/sponsors/CuriousLearner"
 
 [tool.setuptools]
 include-package-data = true
+
+[tool.setuptools.dynamic]
+version = {attr = "phone_verify.__version__"}
 
 # Named here so that a wheel built from a tree without git metadata still gets them.
 [tool.setuptools.package-data]
