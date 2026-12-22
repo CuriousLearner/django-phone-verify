@@ -1,5 +1,5 @@
 # Third Party Stuff
-from django.db import router, transaction
+from django.db import connections, transaction
 from django.utils.translation import get_language_from_request
 from django.utils.translation import gettext as _
 from rest_framework import viewsets
@@ -7,7 +7,6 @@ from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from .models import SMSVerification
 from .serializers import PhoneSerializer, SMSVerificationSerializer
 from .services import send_security_code_and_generate_session_token
 
@@ -20,8 +19,10 @@ class VerificationViewSet(viewsets.GenericViewSet):
             # Keep both routes out of the ATOMIC_REQUESTS transaction. DRF rolls it back when
             # verify raises its ValidationError. That would undo the failed attempt count, so
             # no number of wrong codes would ever lock a record. Register would hold it open
-            # for as long as the SMS provider takes to answer.
-            view = transaction.non_atomic_requests(using=router.db_for_write(SMSVerification))(view)
+            # for as long as the SMS provider takes to answer. On every database, because a
+            # router may pick a different one for each request.
+            for alias in connections:
+                view = transaction.non_atomic_requests(using=alias)(view)
         return view
 
     @action(

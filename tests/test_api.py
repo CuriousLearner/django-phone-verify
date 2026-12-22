@@ -57,8 +57,10 @@ class ViewSetWithStatus(VerificationViewSet):
 def test_failed_attempts_are_counted_with_atomic_requests(client, mocker, settings, actions, alias, routers):
     """DRF rolls an atomic request back when the view raises, which would undo the count."""
     mocker.patch.dict(connections[alias].settings_dict, {"ATOMIC_REQUESTS": True})
+    # Built before the router is set, because a router may pick the database per request.
+    view = ViewSetWithStatus.as_view(actions)
     settings.DATABASE_ROUTERS = routers
-    settings.ROOT_URLCONF = (path("verify", ViewSetWithStatus.as_view(actions)),)
+    settings.ROOT_URLCONF = (path("verify", view),)
     f.create_verification(
         security_code=SECURITY_CODE,
         phone_number=PHONE_NUMBER,

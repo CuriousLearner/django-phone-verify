@@ -26,9 +26,11 @@ class NexmoBackend(BaseBackend):
         # max_retries=0: the SDK otherwise retries a failed connection three times, each try
         # with its own timeout, so a provider that is down would hold the worker four times
         # as long.
+        # pool_maxsize=1: also how often the SDK posts a request when Vonage hangs up without
+        # an answer. With its default of 10, one code could go out as ten paid SMS.
         self.client = Vonage(
             Auth(api_key=self._key, api_secret=self._secret),
-            HttpClientOptions(timeout=self.request_timeout, max_retries=0),
+            HttpClientOptions(timeout=self.request_timeout, max_retries=0, pool_maxsize=1),
         )
         # Base of every error the SDK raises, for a rejected message as well as an HTTP error.
         self.exception_class = VonageError
