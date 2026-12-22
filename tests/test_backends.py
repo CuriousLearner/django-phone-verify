@@ -516,6 +516,20 @@ def test_a_code_is_marked_verified_and_reused_only_if_allowed(backend, only_once
         assert status == second_status
 
 
+def test_verifying_a_code_leaves_every_other_record_alone(backend):
+    """The code is claimed by an UPDATE. Without its filter, one success would use up everyone's code."""
+    backend["VERIFY_SECURITY_CODE_ONLY_ONCE"] = True
+    with override_settings(PHONE_VERIFICATION=backend):
+        sms_backend = get_sms_backend(PHONE_NUMBER)
+        sms_backend.create_security_code_and_session_token(OTHER_NUMBER)
+        security_code, session_token = sms_backend.create_security_code_and_session_token(PHONE_NUMBER)
+
+        sms_backend.validate_security_code(security_code, PHONE_NUMBER, session_token)
+
+        verified = dict(SMSVerification.objects.values_list("phone_number", "is_verified"))
+        assert verified == {PHONE_NUMBER: True, OTHER_NUMBER: False}
+
+
 @pytest.mark.parametrize("only_once", [True, False])
 def test_a_code_deleted_while_it_is_checked_is_refused(backend, only_once):
     """The cleanup command deletes the record after the code was compared, just before it is saved."""
