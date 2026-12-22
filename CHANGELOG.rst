@@ -10,7 +10,7 @@ Upgrading
 - **Your own views**: The two-factor login, password reset and phone number change examples in the documentation accepted a code sent to any phone, so an attacker could pass them with their own. If you built on them, or raise on ``SMSVerificationSerializer`` with ``ATOMIC_REQUESTS`` on, update your views as the Documentation entries under Fixed describe.
 - **Nexmo**: Replace ``nexmo`` with ``vonage>=4.0.0`` in your requirements. A frozen requirements file lists ``nexmo`` even if you only asked for the ``nexmo`` extra. Without ``vonage``, the ``register`` and ``verify`` endpoints answer with a 500.
 - **Twilio**: Use ``twilio>=7.0.0``.
-- **Custom code**: Read the entries below if you subclass a backend, decode session tokens, read codes in the admin, import ``jwt`` or listen to ``pre_save`` on ``SMSVerification``.
+- **Custom code**: Read the entries below if you subclass a backend, decode session tokens, read codes in the admin, call the API root view, import ``jwt`` or listen to ``pre_save`` on ``SMSVerification``.
 
 Changed
 """""""
@@ -32,7 +32,7 @@ Fixed
 - **Cleanup Command**: ``cleanup_phone_verifications`` rejects a negative retention period. A negative ``--days`` or ``RECORD_RETENTION_DAYS`` put the cutoff in the future, so the command deleted every record.
 - **Packaging**: The translation catalogs are declared as package data. A wheel built from a source tree without git metadata, such as a downloaded archive, used to leave them out.
 - **Backend Import Errors**: The error for a backend that cannot be imported names the path and the underlying cause. It used to guess from the path, so a typo in the class name was reported as a missing provider package.
-- **Documentation**: The two-factor login, password reset and phone number change examples verified a code for whichever phone number the request sent. They now verify it against the number stored for the account, so a code sent to another phone is rejected. If you built on these examples, make the same change in your views.
+- **Documentation**: The two-factor login, password reset and phone number change examples verified a code for whichever phone number the request sent. They now take the number from the account or the session, never from the request, so a code sent to another phone is rejected. If you built on these examples, make the same change in your views.
 - **Documentation**: Corrected the rate limiting examples in the security guide. The ``django-ratelimit`` example failed on every request, the throttle classes shared one counter and skipped logged-in users, and the per-number example counted each spelling of a number separately.
 - **Documentation**: The examples return the errors of ``SMSVerificationSerializer`` instead of raising them with ``raise_exception=True``. If your database has ``ATOMIC_REQUESTS`` on, an exception rolls the request back, and the failed attempt count that locks a code is rolled back with it. If your own views raise on that serializer, change them the same way.
 - **Documentation**: The Celery example returns the session token in the response, the marketing example stores numbers in E.164, and the example settings use a 10 minute expiry with one-time codes, as the security guide recommends.
