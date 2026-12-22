@@ -1,4 +1,6 @@
+from datetime import timedelta
 from unittest.mock import patch
+from urllib.parse import parse_qs
 
 import pytest
 import requests
@@ -6,22 +8,41 @@ from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.module_loading import import_string
+from phonenumber_field.phonenumber import PhoneNumber
 from vonage_sms import SmsMessage
 
-from conftest import sandbox_backends
+from conftest import backends, sandbox_backends
 from phone_verify.backends import get_sms_backend
-from phone_verify.backends.base import BaseBackend
+from phone_verify.backends.base import BaseBackend, SandboxMixin
 from phone_verify.backends.nexmo import NexmoBackend
 from phone_verify.backends.twilio import TwilioBackend
 from phone_verify.models import SMSVerification
-from phone_verify.services import PhoneVerificationService
+from phone_verify.services import (
+    PhoneVerificationService,
+    send_security_code_and_generate_session_token,
+)
 
 PHONE_NUMBER = "+13478379634"
 SECURITY_CODE = "123456"
 SESSION_TOKEN = "phone-auth-session-token"
 
 pytestmark = pytest.mark.django_db
+
+PROVIDERS = [
+    (TwilioBackend, {"SID": "fake", "SECRET": "fake", "FROM": "+14755292729"}),
+    (NexmoBackend, {"KEY": "fake", "SECRET": "fake", "FROM": "+14755292729"}),
+]
+
+
+class OtherDatabaseRouter:
+    """Keeps SMSVerification out of the default database."""
+
+    def db_for_read(self, model, **hints):
+        return "other" if model is SMSVerification else None
+
+    db_for_write = db_for_read
 
 
 def _get_backend_cls(backend):
@@ -176,19 +197,77 @@ def test_backend_import_error_names_the_path_and_the_cause(settings, backend_pat
     assert cause in str(exc_info.value)
 
 
-@pytest.mark.parametrize("backend_cls, options", [
-    (TwilioBackend, {"SID": "fake", "SECRET": "fake", "FROM": "+14755292729"}),
-    (NexmoBackend, {"KEY": "fake", "SECRET": "fake", "FROM": "+14755292729"}),
-])
+@pytest.mark.parametrize("backend_cls, options", PROVIDERS)
 def test_provider_requests_have_a_timeout(mocker, backend_cls, options):
     """Neither provider SDK sets a timeout of its own. A subclass can change the default."""
     send = mocker.patch("requests.adapters.HTTPAdapter.send", side_effect=requests.ConnectionError)
     patient = type("PatientBackend", (backend_cls,), {"request_timeout": 3})
 
-    for cls, timeout in ((backend_cls, BaseBackend.request_timeout), (patient, 3)):
+    for cls, timeout in ((backend_cls, 10), (patient, 3)):
         with pytest.raises(requests.ConnectionError):
             cls(**options).send_sms(PHONE_NUMBER, "Your code is 123456")
         assert send.call_args.kwargs["timeout"] == timeout
+
+
+@pytest.mark.parametrize("backend", backends, indirect=True)
+def test_a_network_failure_is_not_hidden(mocker, backend):
+    """Only the provider's own error type is logged. Anything else reaches the caller."""
+    mocker.patch("requests.adapters.HTTPAdapter.send", side_effect=requests.ConnectionError)
+
+    with override_settings(PHONE_VERIFICATION=backend):
+        with pytest.raises(requests.ConnectionError):
+            send_security_code_and_generate_session_token(PHONE_NUMBER)
+
+
+@override_settings(PHONENUMBER_DEFAULT_FORMAT="NATIONAL", PHONENUMBER_DEFAULT_REGION="US")
+@pytest.mark.parametrize("backend_cls, options", PROVIDERS)
+def test_providers_get_a_phone_number_object_in_e164(mocker, backend_cls, options):
+    """A PhoneNumberField returns an object, and its str() has no country code in this format."""
+    send = mocker.patch("requests.adapters.HTTPAdapter.send", side_effect=requests.ConnectionError)
+
+    with pytest.raises(requests.ConnectionError):
+        backend_cls(**options).send_sms(PhoneNumber.from_string(PHONE_NUMBER), "Your code is 123456")
+
+    request = {key.lower(): value for key, value in parse_qs(send.call_args.args[0].body).items()}
+    assert request["to"] == [PHONE_NUMBER]
+
+
+@pytest.mark.parametrize("backend", sandbox_backends, indirect=True)
+def test_a_sandbox_backend_never_contacts_the_provider(mocker, backend):
+    send = mocker.patch("requests.adapters.HTTPAdapter.send", side_effect=requests.ConnectionError)
+
+    with override_settings(PHONE_VERIFICATION=backend):
+        assert send_security_code_and_generate_session_token(PHONE_NUMBER)
+
+    send.assert_not_called()
+
+
+def test_sandbox_mixin_silences_a_native_bulk_send_too():
+    """A custom backend may override send_bulk_sms() with one call to its provider."""
+
+    class BulkBackend(BaseBackend):
+        def send_sms(self, number, message):
+            raise AssertionError("contacted the provider")
+
+        send_bulk_sms = send_sms
+
+    class BulkSandboxBackend(SandboxMixin, BulkBackend):
+        pass
+
+    BulkSandboxBackend(SANDBOX_TOKEN=SECURITY_CODE).send_bulk_sms([PHONE_NUMBER], "Fake message")
+
+
+@pytest.mark.parametrize("backend", sandbox_backends, indirect=True)
+def test_a_sandbox_backend_marks_the_record_verified(backend):
+    """Code that looks for a verified record works the same with a sandbox backend."""
+    with override_settings(PHONE_VERIFICATION=backend):
+        sms_backend = get_sms_backend(PHONE_NUMBER)
+        security_code, session_token = sms_backend.create_security_code_and_session_token(PHONE_NUMBER)
+
+        verification, status = sms_backend.validate_security_code(security_code, PHONE_NUMBER, session_token)
+
+    assert status == BaseBackend.SECURITY_CODE_VALID
+    assert verification == SMSVerification.objects.get(is_verified=True)
 
 
 def test_brute_force_protection_max_attempts(client, mocker, backend):
@@ -347,11 +426,14 @@ def test_a_request_that_loses_a_one_time_code_reports_it_as_verified(backend):
         assert verification.is_verified
 
 
-def test_a_failed_save_does_not_use_up_a_one_time_code(backend):
-    """Claiming the code and saving the record are one transaction."""
+@pytest.mark.django_db(databases=["default", "other"])
+@pytest.mark.parametrize("routers", [[], ["tests.test_backends.OtherDatabaseRouter"]])
+def test_a_failed_save_does_not_use_up_a_one_time_code(backend, settings, routers):
+    """Claiming the code and saving the record are one transaction, on the database that holds it."""
     if _get_backend_cls(backend) in sandbox_backends:
         pytest.skip("A sandbox backend accepts its token any number of times")
     backend["VERIFY_SECURITY_CODE_ONLY_ONCE"] = True
+    settings.DATABASE_ROUTERS = routers
     with override_settings(PHONE_VERIFICATION=backend):
         sms_backend = get_sms_backend(PHONE_NUMBER)
         security_code, session_token = sms_backend.create_security_code_and_session_token(PHONE_NUMBER)
@@ -386,6 +468,39 @@ def test_a_code_is_marked_verified_and_reused_only_if_allowed(backend, only_once
         assert status == second_status
 
 
+@pytest.mark.parametrize("only_once", [True, False])
+def test_a_code_replaced_while_it_is_checked_is_refused(backend, only_once):
+    """Request B asks for a new code after request A compared the old one, just before A saves it."""
+    if _get_backend_cls(backend) in sandbox_backends:
+        pytest.skip("A sandbox backend accepts its token without a record")
+    backend["VERIFY_SECURITY_CODE_ONLY_ONCE"] = only_once
+    with override_settings(PHONE_VERIFICATION=backend):
+        request_a, request_b = get_sms_backend(PHONE_NUMBER), get_sms_backend(PHONE_NUMBER)
+        security_code, session_token = request_a.create_security_code_and_session_token(PHONE_NUMBER)
+
+        def run_request_b_first(self):
+            request_b.create_security_code_and_session_token(PHONE_NUMBER)
+            return False
+
+        with patch.object(SMSVerification, "is_expired", property(run_request_b_first)):
+            result = request_a.validate_security_code(security_code, PHONE_NUMBER, session_token)
+
+        assert result == (None, BaseBackend.SESSION_TOKEN_INVALID)
+        assert not SMSVerification.objects.get().is_verified
+
+
+def test_verifying_a_code_updates_modified_at(backend):
+    with override_settings(PHONE_VERIFICATION=backend):
+        sms_backend = get_sms_backend(PHONE_NUMBER)
+        security_code, session_token = sms_backend.create_security_code_and_session_token(PHONE_NUMBER)
+        an_hour_ago = timezone.now() - timedelta(hours=1)
+        SMSVerification.objects.update(modified_at=an_hour_ago)
+
+        sms_backend.validate_security_code(security_code, PHONE_NUMBER, session_token)
+
+        assert SMSVerification.objects.get().modified_at > an_hour_ago
+
+
 def test_a_new_code_replaces_the_old_one_and_gets_its_own_session_token(backend):
     with override_settings(PHONE_VERIFICATION=backend):
         sms_backend = get_sms_backend(PHONE_NUMBER)
@@ -400,6 +515,15 @@ def test_a_new_code_replaces_the_old_one_and_gets_its_own_session_token(backend)
             assert status == BaseBackend.SESSION_TOKEN_INVALID
 
 
+def test_security_code_has_token_length_digits_out_of_all_ten(settings):
+    settings.PHONE_VERIFICATION = {"TOKEN_LENGTH": 8}
+
+    codes = [BaseBackend.generate_security_code() for _ in range(100)]
+
+    assert {len(code) for code in codes} == {8}
+    assert set("".join(codes)) == set("0123456789")
+
+
 def test_session_token_is_32_random_bytes():
     # 32 bytes are 43 URL-safe characters.
     assert len(BaseBackend.generate_session_token(PHONE_NUMBER)) == 43
@@ -412,15 +536,17 @@ def test_lookup_by_phone_number_uses_an_index():
     assert "sms_verification_phone_idx" in lookup.explain()
 
 
-def test_min_token_length_validation(backend):
+@pytest.mark.parametrize("lengths, error", [
+    ({"TOKEN_LENGTH": 7, "MIN_TOKEN_LENGTH": 8}, "TOKEN_LENGTH (7) cannot be less than MIN_TOKEN_LENGTH (8)"),
+    # MIN_TOKEN_LENGTH is 6 when it is not set.
+    ({"TOKEN_LENGTH": 5}, "TOKEN_LENGTH (5) cannot be less than MIN_TOKEN_LENGTH (6)"),
+])
+def test_min_token_length_validation(backend, lengths, error):
     """Test that TOKEN_LENGTH cannot be less than MIN_TOKEN_LENGTH."""
-    backend["TOKEN_LENGTH"] = 4
-    backend["MIN_TOKEN_LENGTH"] = 6
-
-    with override_settings(PHONE_VERIFICATION=backend):
+    with override_settings(PHONE_VERIFICATION=backend | lengths):
         with pytest.raises(ImproperlyConfigured) as exc:
             PhoneVerificationService(phone_number=PHONE_NUMBER)
-        assert "TOKEN_LENGTH (4) cannot be less than MIN_TOKEN_LENGTH (6)" in str(exc.value)
+        assert error in str(exc.value)
 
 
 def test_console_backend_prints_sms_instead_of_sending(capsys):

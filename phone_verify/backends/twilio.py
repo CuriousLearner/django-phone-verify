@@ -4,7 +4,8 @@ from twilio.http.http_client import TwilioHttpClient
 from twilio.rest import Client as TwilioRestClient
 
 # Local
-from .base import BaseBackend
+from . import to_e164
+from .base import BaseBackend, SandboxMixin
 
 
 class TwilioBackend(BaseBackend):
@@ -22,25 +23,8 @@ class TwilioBackend(BaseBackend):
         self.exception_class = TwilioRestException
 
     def send_sms(self, number, message):
-        self.client.messages.create(to=number, body=message, from_=self._from)
+        self.client.messages.create(to=to_e164(number), body=message, from_=self._from)
 
 
-class TwilioSandboxBackend(TwilioBackend):
-    def __init__(self, **options):
-        super().__init__(**options)
-        # Lower case it just to be sure
-        options = {key.lower(): value for key, value in options.items()}
-        self._token = options.get("sandbox_token")
-
-    def generate_security_code(self):
-        """
-        Returns a fixed security code
-        """
-        return self._token
-
-    def _should_bypass_code_check(self, security_code):
-        """
-        Sandbox mode: bypass code validation if the security code matches the sandbox token.
-        This allows testing without real SMS while still enforcing brute force protection.
-        """
-        return security_code == self._token
+class TwilioSandboxBackend(SandboxMixin, TwilioBackend):
+    """Tests a Twilio setup without sending any SMS."""

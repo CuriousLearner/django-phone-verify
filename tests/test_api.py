@@ -4,13 +4,15 @@ from datetime import timedelta
 # Third party stuff
 import pytest
 from django.apps import apps
-from django.db import connection
+from django.db import connection, connections
 from django.test import override_settings
-from django.urls import reverse
+from django.urls import path, reverse
 from django.utils import timezone
 from freezegun import freeze_time
+from rest_framework.permissions import IsAuthenticated
 
 from conftest import backends, sandbox_backends
+from phone_verify.api import VerificationViewSet
 from phone_verify.backends.base import BaseBackend
 
 from . import factories as f
@@ -25,20 +27,44 @@ SESSION_TOKEN = "phone-auth-session-token"
 
 def test_package_urls_add_only_the_two_actions(client):
     """No API root view at the mount point, which would hide a project router's own."""
+    assert [reverse("phone-register"), reverse("phone-verify")] == ["/phone/register", "/phone/verify"]
     assert client.get("/").status_code == 404
     assert client.post("/phone/register.json", {"phone_number": PHONE_NUMBER}).status_code == 404
 
 
-@pytest.mark.django_db(transaction=True)
-def test_failed_attempts_are_counted_with_atomic_requests(client, mocker):
+def test_both_actions_stay_public_when_the_project_requires_login(client, mocker):
+    """DRF reads DEFAULT_PERMISSION_CLASSES into this attribute when it creates the class."""
+    mocker.patch.object(VerificationViewSet, "permission_classes", [IsAuthenticated])
+
+    # The serializers answer 400. A permission check runs first and would answer 403.
+    assert client.post(reverse("phone-register"), {}).status_code == 400
+    assert client.post(reverse("phone-verify"), {}).status_code == 400
+
+
+class ViewSetWithStatus(VerificationViewSet):
+    """A project's own GET on the verify URL, which `@verify.mapping.get` adds to the same route."""
+
+    def status(self, request):
+        raise NotImplementedError
+
+
+@pytest.mark.django_db(transaction=True, databases=["default", "other"])
+@pytest.mark.parametrize("actions", [{"post": "verify"}, {"post": "verify", "get": "status"}])
+@pytest.mark.parametrize("alias, routers", [
+    ("default", []),
+    ("other", ["tests.test_backends.OtherDatabaseRouter"]),
+])
+def test_failed_attempts_are_counted_with_atomic_requests(client, mocker, settings, actions, alias, routers):
     """DRF rolls an atomic request back when the view raises, which would undo the count."""
-    mocker.patch.dict(connection.settings_dict, {"ATOMIC_REQUESTS": True})
+    mocker.patch.dict(connections[alias].settings_dict, {"ATOMIC_REQUESTS": True})
+    settings.DATABASE_ROUTERS = routers
+    settings.ROOT_URLCONF = (path("verify", ViewSetWithStatus.as_view(actions)),)
     f.create_verification(
         security_code=SECURITY_CODE,
         phone_number=PHONE_NUMBER,
         session_token=SESSION_TOKEN,
     )
-    url = reverse("phone-verify")
+    url = "/verify"
     wrong = {"phone_number": PHONE_NUMBER, "security_code": "000000", "session_token": SESSION_TOKEN}
 
     messages = [client.json.post(url, data=wrong).data["non_field_errors"][0] for _ in range(6)]
@@ -48,6 +74,20 @@ def test_failed_attempts_are_counted_with_atomic_requests(client, mocker):
     ]
     # The record is locked, so the right code is refused as well.
     assert client.json.post(url, data=wrong | {"security_code": SECURITY_CODE}).status_code == 400
+
+
+@pytest.mark.django_db(transaction=True)
+def test_register_sends_outside_the_request_transaction(client, mocker):
+    """A slow provider would otherwise keep one transaction open per sign-up."""
+    mocker.patch.dict(connection.settings_dict, {"ATOMIC_REQUESTS": True})
+    in_transaction = []
+    mocker.patch(
+        "phone_verify.backends.twilio.TwilioBackend.send_sms",
+        side_effect=lambda *args: in_transaction.append(connection.in_atomic_block),
+    )
+
+    assert client.post(reverse("phone-register"), {"phone_number": PHONE_NUMBER}).status_code == 200
+    assert in_transaction == [False]
 
 
 def test_phone_registration_sends_message(client, mocker, backend):
@@ -74,7 +114,7 @@ def test_registration_sends_the_number_in_e164_whatever_the_display_format(clien
     """str() on the parsed number follows PHONENUMBER_DEFAULT_FORMAT, which drops the country code here."""
     send_sms = mocker.patch("phone_verify.backends.twilio.TwilioBackend.send_sms")
 
-    response = client.post(reverse("phone-register"), {"phone_number": "+919876543210"})
+    response = client.post(reverse("phone-register"), {"phone_number": "+91 98765 43210"})
 
     assert response.status_code == 200
     assert send_sms.call_args[0][0] == "+919876543210"

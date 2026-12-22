@@ -1,5 +1,6 @@
 # Third Party Stuff
 from django.contrib import admin
+from django.utils.translation import gettext_lazy as _
 
 from .models import SMSVerification
 
@@ -40,7 +41,7 @@ class SMSVerificationAdmin(admin.ModelAdmin):
             lookup, value, request
         )
 
-    @admin.display(description="Is Valid", boolean=True)
+    # Expiry only. The is_verified and failed_attempts columns show a used or locked code.
+    @admin.display(description=_("Not Expired"), boolean=True)
     def is_valid(self, obj):
-        """Display whether the security code is still valid (not expired)."""
         return not obj.is_expired

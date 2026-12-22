@@ -159,22 +159,16 @@ See :doc:`advanced_examples` for more details.
 **Q: How do I test without sending real SMS?**
 
 Use the shipped ``phone_verify.backends.twilio.TwilioSandboxBackend`` (or
-``NexmoSandboxBackend``) and set ``SANDBOX_TOKEN`` in ``OPTIONS``. To roll your own, subclass
-your production backend and override the two sandbox hooks:
+``NexmoSandboxBackend``) and set ``SANDBOX_TOKEN`` in ``OPTIONS``. Every code is then that
+token, and nothing is sent. To make a sandbox of your own backend, put ``SandboxMixin`` before
+it:
 
 .. code-block:: python
 
-    class TwilioSandboxBackend(TwilioBackend):
-        def __init__(self, **options):
-            super().__init__(**options)
-            options = {key.lower(): value for key, value in options.items()}
-            self._token = options.get('sandbox_token')
+    from phone_verify.backends.base import SandboxMixin
 
-        def generate_security_code(self):
-            return self._token
-
-        def _should_bypass_code_check(self, security_code):
-            return security_code == self._token
+    class MySandboxBackend(SandboxMixin, MyBackend):
+        pass
 
 Use it in development and testing only: for the sandbox token it skips expiry, one-time use
 and the session token match. Do not override ``validate_security_code()`` instead, which would

@@ -4,10 +4,9 @@ import logging
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.utils.translation import gettext, override
-from phonenumber_field.phonenumber import PhoneNumber
 
 # phone_verify stuff
-from .backends import get_sms_backend
+from .backends import get_sms_backend, to_e164
 from .constants import DEFAULT_MIN_TOKEN_LENGTH, DEFAULT_TOKEN_LENGTH
 
 logger = logging.getLogger(__name__)
@@ -103,15 +102,13 @@ class PhoneVerificationService:
 
 
 def send_security_code_and_generate_session_token(phone_number, language=None):
-    if isinstance(phone_number, PhoneNumber):
-        # str() follows PHONENUMBER_DEFAULT_FORMAT, which can drop the country code. A number
-        # that does not parse has no E.164 form, so it goes through as the text it came from.
-        phone_number = phone_number.as_e164 if phone_number.is_valid() else str(phone_number)
+    phone_number = to_e164(phone_number)
+    # Checks the settings, so it comes before the call that deletes the number's previous code.
+    service = PhoneVerificationService(phone_number=phone_number, language=language)
     sms_backend = get_sms_backend(phone_number)
     security_code, session_token = sms_backend.create_security_code_and_session_token(
         phone_number
     )
-    service = PhoneVerificationService(phone_number=phone_number, language=language)
     try:
         service.send_verification(phone_number, security_code)
     except service.backend.exception_class as exc:

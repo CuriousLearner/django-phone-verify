@@ -322,10 +322,9 @@ Settings are loaded from ``PHONE_VERIFICATION`` in ``settings.py``:
 
 When the service is initialized:
 
-1. Backend class is imported (``TwilioBackend``)
-2. Backend is instantiated with ``OPTIONS``
-3. Settings are validated for required fields
-4. Backend client (Twilio SDK) is initialized
+1. Settings are validated for required fields
+2. Backend class is imported (``TwilioBackend``)
+3. Backend is instantiated with ``OPTIONS``, which creates its client (Twilio SDK)
 
 Extension Points
 ----------------
@@ -336,10 +335,11 @@ You can extend ``django-phone-verify`` at multiple levels:
 2. **Custom Viewsets**: Extend ``VerificationViewSet`` for custom API logic
 3. **Custom Services**: Wrap ``PhoneVerificationService`` for custom flows
 4. **Custom Messages**: Override ``generate_message()`` for dynamic messages
-5. **Sandbox Bypass**: Override ``_should_bypass_code_check()`` to accept a fixed test code.
-   The failed-attempt lockout still applies to it; expiry, one-time use and the session token
-   match do not, so keep sandbox backends out of production. Prefer this over replacing
-   ``validate_security_code()``, which would accept any code and drop the lockout too
+5. **Sandbox Backends**: Put ``SandboxMixin`` before a backend to accept a fixed test code and
+   send nothing. The failed-attempt lockout still applies to that code; expiry, one-time use
+   and the session token match do not, so keep sandbox backends out of production. Prefer this
+   over replacing ``validate_security_code()``, which would accept any code and drop the
+   lockout too
 
 See :doc:`customization` and :doc:`advanced_examples` for detailed examples.
 
