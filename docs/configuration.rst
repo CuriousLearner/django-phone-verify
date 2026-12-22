@@ -67,13 +67,13 @@ Backend-specific configuration options. The keys and values depend on which back
         "SID": "ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",     # Twilio Account SID
         "SECRET": "your_auth_token",                      # Twilio Auth Token
         "FROM": "+15551234567",                           # Your Twilio phone number (E.164)
-        "SANDBOX_TOKEN": "123456",                        # Optional: fixed token for sandbox
+        "SANDBOX_TOKEN": "123456",                        # Only for the sandbox backend
     }
 
 - ``SID``: Found in your Twilio console
 - ``SECRET``: Your Twilio Auth Token
 - ``FROM``: Must be a Twilio phone number you own
-- ``SANDBOX_TOKEN``: Only used by ``TwilioSandboxBackend``
+- ``SANDBOX_TOKEN``: Required by ``TwilioSandboxBackend``, not used otherwise
 
 **For NexmoBackend:**
 
@@ -83,13 +83,13 @@ Backend-specific configuration options. The keys and values depend on which back
         "KEY": "your_api_key",        # Nexmo API Key
         "SECRET": "your_api_secret",  # Nexmo API Secret
         "FROM": "YourApp",            # Sender ID (alphanumeric) or phone number
-        "SANDBOX_TOKEN": "123456",    # Optional: fixed token for sandbox
+        "SANDBOX_TOKEN": "123456",    # Only for the sandbox backend
     }
 
 - ``KEY``: Your Nexmo API key
 - ``SECRET``: Your Nexmo API secret
 - ``FROM``: Can be alphanumeric (e.g., "MyApp") or a phone number
-- ``SANDBOX_TOKEN``: Only used by ``NexmoSandboxBackend``
+- ``SANDBOX_TOKEN``: Required by ``NexmoSandboxBackend``, not used otherwise
 
 **For Custom Backends:**
 

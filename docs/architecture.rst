@@ -78,9 +78,9 @@ Step 1: Request Verification Code
      │                        │                      │    Token          │                    │
      │                        │                      ├──────────────────►│                    │
      │                        │                      │                   │                    │
-     │                        │                      │ 4. Replace any    │                    │
-     │                        │                      │    prior row and  │                    │
-     │                        │                      │    save to DB     │                    │
+     │                        │                      │ 4. Delete expired │                    │
+     │                        │                      │    rows and save  │                    │
+     │                        │                      │    to DB          │                    │
      │                        │                      │    (SMSVerification)                   │
      │                        │                      │                   │                    │
      │                        │                      │                   │ 5. Send SMS        │
@@ -100,9 +100,10 @@ Step 1: Request Verification Code
 2. Application calls ``send_security_code_and_generate_session_token(phone_number)``
 3. ``create_security_code_and_session_token()`` generates a random security code
    (e.g., 6-digit number) and a session token for this device
-4. Any existing ``SMSVerification`` row for that phone number is deleted, then a fresh one is
-   created holding the code and token. The record is written **before** the SMS goes out, so a
-   provider failure still leaves a usable record
+4. Expired ``SMSVerification`` rows of that phone number are deleted, then a fresh one is
+   created holding the code and token. Codes that are still valid stay, so nobody can cancel
+   another person's code by asking for a new one. The record is written **before** the SMS goes
+   out, so a provider failure still leaves a usable record
 5. ``PhoneVerificationService.send_verification()`` formats the message and hands it to the
    backend's ``send_sms()``. Errors matching the backend's ``exception_class`` (the provider's
    API errors, for the built-in backends) are logged and swallowed, so the caller still gets a

@@ -272,6 +272,16 @@ def test_sandbox_mixin_silences_a_native_bulk_send_too():
 
 
 @pytest.mark.parametrize("backend", sandbox_backends, indirect=True)
+def test_a_sandbox_backend_needs_its_token(backend):
+    """Without one, a missing code would match the missing token."""
+    del backend["OPTIONS"]["SANDBOX_TOKEN"]
+
+    with override_settings(PHONE_VERIFICATION=backend):
+        with pytest.raises(ImproperlyConfigured, match="SANDBOX_TOKEN"):
+            get_sms_backend(PHONE_NUMBER)
+
+
+@pytest.mark.parametrize("backend", sandbox_backends, indirect=True)
 def test_a_sandbox_backend_marks_the_record_verified(backend):
     """Code that looks for a verified record works the same with a sandbox backend."""
     with override_settings(PHONE_VERIFICATION=backend):
@@ -489,24 +499,23 @@ def test_a_code_is_marked_verified_and_reused_only_if_allowed(backend, only_once
 
 
 @pytest.mark.parametrize("only_once", [True, False])
-def test_a_code_replaced_while_it_is_checked_is_refused(backend, only_once):
-    """Request B asks for a new code after request A compared the old one, just before A saves it."""
+def test_a_code_deleted_while_it_is_checked_is_refused(backend, only_once):
+    """The cleanup command deletes the record after the code was compared, just before it is saved."""
     if _get_backend_cls(backend) in sandbox_backends:
         pytest.skip("A sandbox backend accepts its token without a record")
     backend["VERIFY_SECURITY_CODE_ONLY_ONCE"] = only_once
     with override_settings(PHONE_VERIFICATION=backend):
-        request_a, request_b = get_sms_backend(PHONE_NUMBER), get_sms_backend(PHONE_NUMBER)
-        security_code, session_token = request_a.create_security_code_and_session_token(PHONE_NUMBER)
+        sms_backend = get_sms_backend(PHONE_NUMBER)
+        security_code, session_token = sms_backend.create_security_code_and_session_token(PHONE_NUMBER)
 
-        def run_request_b_first(self):
-            request_b.create_security_code_and_session_token(PHONE_NUMBER)
+        def delete_the_record(self):
+            SMSVerification.objects.all().delete()
             return False
 
-        with patch.object(SMSVerification, "is_expired", property(run_request_b_first)):
-            result = request_a.validate_security_code(security_code, PHONE_NUMBER, session_token)
+        with patch.object(SMSVerification, "is_expired", property(delete_the_record)):
+            result = sms_backend.validate_security_code(security_code, PHONE_NUMBER, session_token)
 
         assert result == (None, BaseBackend.SESSION_TOKEN_INVALID)
-        assert not SMSVerification.objects.get().is_verified
 
 
 def test_verifying_a_code_updates_modified_at(backend):
@@ -521,20 +530,27 @@ def test_verifying_a_code_updates_modified_at(backend):
         assert SMSVerification.objects.get().modified_at > an_hour_ago
 
 
-def test_a_new_code_replaces_the_old_one_and_gets_its_own_session_token(backend):
+@pytest.mark.parametrize("age, status", [
+    (300, BaseBackend.SECURITY_CODE_VALID),
+    (601, BaseBackend.SESSION_TOKEN_INVALID),
+])
+def test_a_new_code_deletes_only_expired_ones_of_the_same_number(backend, age, status):
+    """Anyone can ask for a code for any number. That must not cancel a code its owner still needs."""
+    if _get_backend_cls(backend) in sandbox_backends:
+        pytest.skip("A sandbox backend accepts its token without a record")
+    backend["SECURITY_CODE_EXPIRATION_SECONDS"] = 600
     with override_settings(PHONE_VERIFICATION=backend):
         sms_backend = get_sms_backend(PHONE_NUMBER)
-        _, other_token = sms_backend.create_security_code_and_session_token(OTHER_NUMBER)
+        sms_backend.create_security_code_and_session_token(OTHER_NUMBER)
         old_code, old_token = sms_backend.create_security_code_and_session_token(PHONE_NUMBER)
+        SMSVerification.objects.update(created_at=timezone.now() - timedelta(seconds=age))
+
         _, new_token = sms_backend.create_security_code_and_session_token(PHONE_NUMBER)
 
         assert new_token != old_token
-        tokens = set(SMSVerification.objects.values_list("session_token", flat=True))
-        assert tokens == {other_token, new_token}
-        # The old token no longer matches a record. The sandbox token skips that check.
-        if _get_backend_cls(backend) not in sandbox_backends:
-            status = sms_backend.validate_security_code(old_code, PHONE_NUMBER, old_token)[1]
-            assert status == BaseBackend.SESSION_TOKEN_INVALID
+        assert sms_backend.validate_security_code(old_code, PHONE_NUMBER, old_token)[1] == status
+        # The record of another number stays, however old it is.
+        assert SMSVerification.objects.filter(phone_number=OTHER_NUMBER).exists()
 
 
 def test_security_code_has_token_length_digits_out_of_all_ten(settings):

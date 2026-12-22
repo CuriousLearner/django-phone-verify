@@ -10,7 +10,8 @@ Added
 
 Changed
 """""""
-- **Sandbox Backends**: The sandbox backends no longer contact the provider, so real credentials cannot send a paid SMS and tests run without a network. The sandbox token now also marks the matching record as verified, like a real code does. If a test of yours checks the call to the provider, use the production backend with a mock there.
+- **Pending Codes**: Asking for a new code no longer cancels the codes of the same number that are still valid. Anyone who knew a phone number could call ``register`` and keep its owner from logging in, because every call deleted the owner's code. ``register`` now deletes only expired records, so a number can have several at once. If your project calls ``SMSVerification.objects.get(phone_number=...)``, look the record up by its session token instead.
+- **Sandbox Backends**: The sandbox backends no longer contact the provider, so real credentials cannot send a paid SMS and tests run without a network. The sandbox token now also marks the matching record as verified, like a real code does. If a test of yours checks the call to the provider, use the production backend with a mock there. A sandbox backend without ``SANDBOX_TOKEN`` now raises ``ImproperlyConfigured``. ``register`` failed with a database error before.
 - **Register Endpoint**: The ``register`` route runs outside the ``ATOMIC_REQUESTS`` transaction, as ``verify`` already did. It used to hold a transaction open until the SMS provider answered. If your project overrides ``register`` and relies on ``ATOMIC_REQUESTS`` to undo its own writes on an error, wrap them in ``transaction.atomic()``.
 - **Admin**: The "Is Valid" column is now called "Not Expired", which is all it checks. It showed a green tick for used and locked codes as well.
 
@@ -19,9 +20,9 @@ Fixed
 - **Nexmo**: One code is sent as one SMS. When Vonage ended the connection without an answer, the ``vonage`` SDK posted the same request up to ten times, so one code could go out, and be billed, as ten SMS. Only 4.0.0 is affected.
 - **Nexmo**: Messages with characters outside the GSM alphabet, such as Chinese, Arabic or Hindi, are sent as Unicode. Vonage replaces these characters with question marks otherwise. A Unicode SMS fits 70 characters instead of 160, so a longer text is split and costs more. One curly quote in ``MESSAGE`` is enough for that.
 - **Brute Force Protection**: With ``ATOMIC_REQUESTS`` on, failed attempts are also counted when a project adds another HTTP method to the ``verify`` route, and when a database router picks the database per request, as projects with one database per tenant do.
-- **Verification**: Asking for a new code while the old one is being checked no longer turns the ``verify`` response into a 500 when ``VERIFY_SECURITY_CODE_ONLY_ONCE`` is off. The old code is rejected.
+- **Verification**: Asking for a new code while the old one is being checked no longer turns the ``verify`` response into a 500 when ``VERIFY_SECURITY_CODE_ONLY_ONCE`` is off.
 - **Verification**: ``modified_at`` changes when a number is verified. It kept the time of registration.
-- **Settings**: ``send_security_code_and_generate_session_token()`` checks ``PHONE_VERIFICATION`` before it deletes the number's previous code, and a missing ``OPTIONS`` raises ``ImproperlyConfigured`` instead of ``KeyError``.
+- **Settings**: ``send_security_code_and_generate_session_token()`` checks ``PHONE_VERIFICATION`` before it changes any record, and a missing ``OPTIONS`` raises ``ImproperlyConfigured`` instead of ``KeyError``.
 - **Phone Number Format**: ``send_sms()`` of the Twilio and Nexmo backends accepts a ``PhoneNumber`` object and sends it in E.164. Twilio raised a ``TypeError``, and Nexmo used ``PHONENUMBER_DEFAULT_FORMAT``, which can drop the country code.
 - **Multiple Databases**: If a database router keeps ``SMSVerification`` out of the default database, a failure while a code is being marked as verified no longer uses up a one-time code.
 - **Translations**: The app name and the expiry column in the admin can be translated.
@@ -34,7 +35,7 @@ Fixed
 - **Documentation**: The phone number change example asks for the password. A borrowed session was enough to move an account to another phone, and then to reset its password.
 - **Documentation**: The README, the getting started page and the guides say that both endpoints need rate limiting before you go live. The security guide recommends a ``verify`` limit per IP address, because a limit per phone number lets a stranger use up the owner's attempts.
 - **Documentation**: The sign-up and password reset examples run your ``AUTH_PASSWORD_VALIDATORS``. The forms example no longer puts the phone number in the URL, and the fallback example masks it in the log.
-- **Documentation**: The security guide shows how to keep codes and phone numbers out of Sentry. Its example for hiding registered numbers no longer removes the ``register`` route.
+- **Documentation**: The security guide shows how to keep codes and phone numbers out of Sentry. Its example for hiding registered numbers no longer removes the ``register`` route, and nobody can guess the code of a number that gets no SMS.
 
 [4.0.0] - 2026-12-22
 ^^^^^^^^^^^^^^^^^^^^

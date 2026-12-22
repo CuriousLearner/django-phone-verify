@@ -42,8 +42,8 @@ What It Does Not Cover
 
 The lockout is scoped to a single verification record. It does nothing about:
 
-- Repeated calls to ``register``, each of which replaces the row, resets the counter and sends
-  a billable SMS
+- Repeated calls to ``register``, each of which adds a row with a counter of its own and sends a
+  billable SMS
 - An attacker spreading guesses across many phone numbers
 - Phone number enumeration
 
@@ -169,7 +169,8 @@ arrive together can exceed the limit. Use option 1 or 3 where the limit has to h
 
 **Recommended Limits:**
 
-- **Code requests**: 3-5 per hour per phone number
+- **Code requests**: 3-5 per hour per phone number. A stranger can use up this limit too, but
+  without it they can send the owner any number of texts, and you pay for each one
 - **Verification attempts**: 5-10 per hour per IP address. With a limit per phone number, a
   stranger can use up the attempts of the number's owner
 - **Failed verifications**: already handled by ``MAX_FAILED_ATTEMPTS`` (default ``5``); leave
@@ -409,12 +410,15 @@ Don't reveal whether a phone number is registered:
 .. code-block:: python
 
     # ✅ GOOD - Same response either way, but only send SMS if not registered
+    import secrets
+
     from django.contrib.auth import get_user_model
     from rest_framework.decorators import action
     from rest_framework.permissions import AllowAny
     from rest_framework.response import Response
     from phone_verify.api import VerificationViewSet
     from phone_verify.backends import get_sms_backend
+    from phone_verify.models import SMSVerification
     from phone_verify.serializers import PhoneSerializer
 
     class CustomVerificationViewSet(VerificationViewSet):
@@ -434,9 +438,13 @@ Don't reveal whether a phone number is registered:
             if not get_user_model().objects.filter(phone_number=phone_number).exists():
                 return super().register(request)
 
-            # A real verification record, so later requests behave the same, but no SMS
+            # A real verification record, so later requests behave the same, but no SMS.
+            # Nobody receives its code, so make it one that nobody can guess
             backend = get_sms_backend(phone_number)
             _, session_token = backend.create_security_code_and_session_token(phone_number)
+            SMSVerification.objects.filter(session_token=session_token).update(
+                security_code=secrets.token_hex()
+            )
             return Response({"session_token": session_token})
 
 Message Content Security
