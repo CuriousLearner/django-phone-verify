@@ -1,4 +1,5 @@
 from datetime import timedelta
+from http.client import RemoteDisconnected
 from unittest.mock import patch
 from urllib.parse import parse_qs
 
@@ -25,6 +26,7 @@ from phone_verify.services import (
 )
 
 PHONE_NUMBER = "+13478379634"
+OTHER_NUMBER = "+13478379633"
 SECURITY_CODE = "123456"
 SESSION_TOKEN = "phone-auth-session-token"
 
@@ -209,6 +211,18 @@ def test_provider_requests_have_a_timeout(mocker, backend_cls, options):
         assert send.call_args.kwargs["timeout"] == timeout
 
 
+@pytest.mark.parametrize("backend_cls, options", PROVIDERS)
+def test_a_provider_that_hangs_up_gets_the_request_once(mocker, backend_cls, options):
+    """It may have sent the SMS before it hung up, so a second request is a second paid SMS."""
+    hang_up = requests.ConnectionError(RemoteDisconnected("no response"))
+    send = mocker.patch("requests.adapters.HTTPAdapter.send", side_effect=hang_up)
+
+    with pytest.raises(requests.ConnectionError):
+        backend_cls(**options).send_sms(PHONE_NUMBER, "Your code is 123456")
+
+    assert send.call_count == 1
+
+
 @pytest.mark.parametrize("backend", backends, indirect=True)
 def test_a_network_failure_is_not_hidden(mocker, backend):
     """Only the provider's own error type is logged. Anything else reaches the caller."""
@@ -349,18 +363,23 @@ def test_brute_force_protection_reset_on_success(client, mocker, backend):
         assert verification.failed_attempts == 0
 
 
-def test_interleaved_guesses_cannot_exceed_max_failed_attempts(backend):
+@pytest.mark.parametrize("used, second_status", [
+    (1, BaseBackend.SECURITY_CODE_INVALID),
+    (2, BaseBackend.SECURITY_CODE_TOO_MANY_ATTEMPTS),
+])
+def test_interleaved_guesses_cannot_exceed_max_failed_attempts(backend, used, second_status):
     """Request B completes after request A loaded the record but before A's guess was counted.
 
     That is the window a burst of parallel guesses hits: with one attempt left, only one of
-    the two guesses may be evaluated.
+    the two guesses may be evaluated. With two left, both are, and both are counted.
     """
     backend["MAX_FAILED_ATTEMPTS"] = 3
     with override_settings(PHONE_VERIFICATION=backend):
         request_a, request_b = get_sms_backend(PHONE_NUMBER), get_sms_backend(PHONE_NUMBER)
+        request_a.create_security_code_and_session_token(OTHER_NUMBER)
         security_code, session_token = request_a.create_security_code_and_session_token(PHONE_NUMBER)
         wrong_code = "000000" if security_code != "000000" else "111111"
-        SMSVerification.objects.filter(session_token=session_token).update(failed_attempts=2)
+        SMSVerification.objects.filter(session_token=session_token).update(failed_attempts=used)
 
         statuses = []
         bypass_check = type(request_a)._should_bypass_code_check
@@ -373,8 +392,9 @@ def test_interleaved_guesses_cannot_exceed_max_failed_attempts(backend):
         with patch.object(type(request_a), "_should_bypass_code_check", run_request_b_first):
             statuses.append(request_a.validate_security_code(wrong_code, PHONE_NUMBER, session_token)[1])
 
-        assert statuses == [BaseBackend.SECURITY_CODE_INVALID, BaseBackend.SECURITY_CODE_TOO_MANY_ATTEMPTS]
-        assert SMSVerification.objects.get(session_token=session_token).failed_attempts == 3
+        assert statuses == [BaseBackend.SECURITY_CODE_INVALID, second_status]
+        attempts = dict(SMSVerification.objects.values_list("phone_number", "failed_attempts"))
+        assert attempts == {PHONE_NUMBER: 3, OTHER_NUMBER: 0}
 
 
 def test_interleaved_requests_cannot_both_use_a_one_time_code(backend):
@@ -504,11 +524,13 @@ def test_verifying_a_code_updates_modified_at(backend):
 def test_a_new_code_replaces_the_old_one_and_gets_its_own_session_token(backend):
     with override_settings(PHONE_VERIFICATION=backend):
         sms_backend = get_sms_backend(PHONE_NUMBER)
+        _, other_token = sms_backend.create_security_code_and_session_token(OTHER_NUMBER)
         old_code, old_token = sms_backend.create_security_code_and_session_token(PHONE_NUMBER)
         _, new_token = sms_backend.create_security_code_and_session_token(PHONE_NUMBER)
 
         assert new_token != old_token
-        assert list(SMSVerification.objects.values_list("session_token", flat=True)) == [new_token]
+        tokens = set(SMSVerification.objects.values_list("session_token", flat=True))
+        assert tokens == {other_token, new_token}
         # The old token no longer matches a record. The sandbox token skips that check.
         if _get_backend_cls(backend) not in sandbox_backends:
             status = sms_backend.validate_security_code(old_code, PHONE_NUMBER, old_token)[1]

@@ -67,8 +67,12 @@ Step 3: Implement the Backend Class
             self._from = options.get("from")
             self.client = Vonage(
                 Auth(api_key=self._key, api_secret=self._secret),
-                # Without a timeout, a stalled provider holds the web worker
-                HttpClientOptions(timeout=self.request_timeout, max_retries=0),
+                # Without a timeout, a stalled provider holds the web worker.
+                # With a larger pool, the SDK posts the SMS again when Vonage
+                # hangs up without an answer
+                HttpClientOptions(
+                    timeout=self.request_timeout, max_retries=0, pool_maxsize=1
+                ),
             )
             # Logged and swallowed when sending. VonageError covers a rejected
             # message as well as 4xx and 5xx responses.
